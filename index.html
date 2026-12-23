@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game Voice Recorder</title>
+<link rel="icon" href="/symbol.ico">
+<style>
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; display: grid; grid-template-columns: 232px 320px minmax(0, 1fr); height: 100vh; background: #e6ebee; color: #15212b; font: 15px/1.45 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; }
+button, select, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; min-height: 44px; padding: 0 14px; border: 1px solid #a9b5bd; border-radius: 6px; background: #fff; }
+:focus-visible { outline: 3px solid #0a5a83; outline-offset: 2px; }
+h1, h2, p { margin: 0; }
+h2 { font-size: 20px; font-weight: 600; }
+input[type=range], input[type=checkbox] { accent-color: #0a5a83; }
+.leise { color: #485762; }
+.zahl { font-variant-numeric: tabular-nums; }
+.reihe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.verteilt { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 24px; }
+.haupt { min-height: 52px; padding: 0 28px; border: 0; border-radius: 8px; background: #0a5a83; color: #fff; font-size: 17px; font-weight: 600; }
+.umriss { border-color: #0a5a83; color: #0a5a83; font-weight: 600; }
+.schlicht { border: 0; background: transparent; color: #0a5a83; text-align: left; }
+
+nav { padding: 24px 16px; display: flex; flex-direction: column; gap: 24px; overflow-y: auto; }
+nav label { display: flex; flex-direction: column; gap: 6px; padding: 0 8px; color: #485762; }
+select, dialog input, dialog textarea { width: 100%; min-height: 44px; padding: 0 10px; color: #15212b; background: #fff; border: 1px solid #a9b5bd; border-radius: 6px; }
+#spiel { font-size: 17px; font-weight: 600; }
+#personen { display: flex; flex-direction: column; gap: 2px; }
+#personen button { border: 0; background: transparent; padding: 0 12px; display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; }
+#personen button[aria-pressed=true] { background: #cfdde5; font-weight: 600; }
+#personen .zahl { font-weight: 400; }
+#mikro-feld { margin-top: auto; }
+
+#liste { background: #f6f8f9; border: solid #cbd4da; border-width: 0 1px; display: flex; flex-direction: column; min-height: 0; }
+#liste > div:first-child { padding: 24px 20px 16px; display: flex; flex-direction: column; gap: 14px; }
+#balken { width: 100%; height: 6px; border: 0; border-radius: 3px; background: #d3dbe0; overflow: hidden; }
+#balken::-webkit-progress-bar { background: #d3dbe0; }
+#balken::-webkit-progress-value { background: #1d6b45; }
+#balken::-moz-progress-bar { background: #1d6b45; }
+#lines { border-top: 1px solid #cbd4da; overflow-y: auto; }
+#lines button { width: 100%; border: 0; border-bottom: 1px solid #dce3e7; border-radius: 0; background: transparent; padding: 12px 20px; display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 14px; text-align: left; outline-offset: -3px; }
+#lines button[aria-pressed=true] { background: #d9e8f0; }
+#lines .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lines .meta { grid-column: 2; font-size: 13px; color: #485762; }
+.haken { width: 18px; height: 18px; margin-top: 2px; border: 1.5px solid #6b7a85; border-radius: 50%; background: #fff; }
+.haken.fertig { border-color: #1d6b45; background: #1d6b45; }
+.haken.fertig::after { content: ''; display: block; width: 4px; height: 8px; margin: 1px 0 0 5px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+
+main { background: #fff; display: flex; flex-direction: column; min-height: 0; }
+#leer { margin: auto; padding: 40px; max-width: 30em; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; font-size: 18px; }
+#arbeit { flex: 1; padding: 28px 40px; display: flex; flex-direction: column; gap: 28px; overflow-y: auto; }
+#arbeit section { display: flex; flex-direction: column; gap: 14px; }
+h1 { font-size: 40px; line-height: 1.2; font-weight: 600; letter-spacing: -0.01em; max-width: 20em; text-wrap: balance; overflow-wrap: anywhere; }
+#anweisung { font-size: 18px; color: #485762; }
+#regie { color: #15212b; font-weight: 600; }
+.aufnahme { background: #edf1f3; border-radius: 10px; padding: 18px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 20px; }
+#aufnehmen { min-height: 64px; min-width: 168px; padding: 0 22px; border: 0; border-radius: 8px; background: #c4202e; color: #fff; font-size: 17px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 12px; }
+#aufnehmen::before { content: ''; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+#aufnehmen.laeuft::before { border-radius: 2px; }
+#welle { flex: 1 1 260px; min-width: 0; height: 64px; display: flex; align-items: center; gap: 2px; }
+#welle span { flex: 1; min-width: 1px; background: #a9b5bd; }
+#welle span.an { background: #0a5a83; }
+#welle.laeuft span.an { background: #c4202e; }
+#zeit { min-width: 52px; text-align: right; font-size: 17px; }
+#takes button[aria-pressed=true] { border-color: #0a5a83; background: #d9e8f0; font-weight: 600; }
+.regler { display: flex; flex-wrap: wrap; gap: 0 40px; }
+.regler label { flex: 1 1 260px; min-height: 44px; display: grid; grid-template-columns: 84px minmax(0, 1fr) 44px; align-items: center; gap: 14px; }
+.regler output { text-align: right; }
+.schalter { min-height: 44px; display: flex; align-items: center; gap: 10px; }
+.schalter input { width: 20px; height: 20px; }
+main > footer { border-top: 1px solid #cbd4da; padding: 16px 40px; }
+#status { flex: 1 1 280px; }
+
+dialog { width: min(520px, calc(100vw - 32px)); padding: 28px; border: 0; border-radius: 10px; color: inherit; }
+dialog::backdrop { background: rgb(21 33 43 / .5); }
+dialog form { display: flex; flex-direction: column; gap: 16px; }
+dialog label { display: flex; flex-direction: column; gap: 6px; }
+dialog textarea { padding: 10px; resize: vertical; }
+dialog .reihe { justify-content: flex-end; }
+
+@media (max-width: 1000px) {
+  body { grid-template-columns: minmax(0, 1fr); height: auto; }
+  #lines { max-height: 40vh; }
+  #arbeit, main > footer { padding-left: 20px; padding-right: 20px; }
+  h1 { font-size: 30px; }
+}
+</style>
+</head>
+<body>
+<nav aria-label="Spiele und Personen">
+  <label>Spiel <select id="spiel"></select></label>
+  <div>
+    <div id="personen"></div>
+    <button id="person-neu" class="schlicht">Person hinzufügen</button>
+  </div>
+  <label id="mikro-feld">Mikrofon <select id="mikro"><option value="">Standardmikrofon</option></select></label>
+</nav>
+
+<section id="liste" aria-label="Zu sprechen">
+  <div>
+    <div class="verteilt"><h2>Zu sprechen</h2><span id="fortschritt" class="leise zahl"></span></div>
+    <progress id="balken" max="1" value="0" aria-labelledby="fortschritt"></progress>
+    <button id="line-neu" class="umriss">Eigene Line anlegen</button>
+  </div>
+  <div id="lines"></div>
+</section>
+
+<main>
+  <div id="leer" hidden>
+    <h2>Leg deine erste Line an</h2>
+    <p class="leise">Schreib selbst einen Satz auf, oder sag Claude in deinem Spielprojekt, welche Figuren etwas sagen sollen. Die Aufträge erscheinen dann hier.</p>
+    <button id="erste" class="haupt">Eigene Line anlegen</button>
+  </div>
+  <div id="arbeit" hidden>
+    <section>
+      <div class="verteilt leise"><span id="person"></span><span class="reihe"><span id="kennung"></span><button id="bearbeiten" class="schlicht">Text ändern</button></span></div>
+      <h1 id="text"></h1>
+      <p id="anweisung"><span id="regie"></span> <span id="szene"></span></p>
+    </section>
+    <section>
+      <div class="aufnahme">
+        <button id="aufnehmen">Aufnehmen</button>
+        <div id="welle" aria-hidden="true"></div>
+        <span id="zeit" class="zahl"></span>
+      </div>
+      <div id="schnitt" class="regler" hidden>
+        <label>Anfang <input id="start" type="range" min="0" step="0.01"><output id="start-wert" class="zahl"></output></label>
+        <label>Ende <input id="ende" type="range" min="0" step="0.01"><output id="ende-wert" class="zahl"></output></label>
+      </div>
+      <div class="verteilt">
+        <div id="takes" class="reihe"></div>
+        <div id="werkzeuge" class="reihe">
+          <button id="anhoeren">Anhören</button>
+          <button id="kuerzen" aria-expanded="false" aria-controls="schnitt">Anfang und Ende kürzen</button>
+          <button id="audacity">In Audacity öffnen</button>
+          <label class="schalter"><input id="saeubern" type="checkbox"><span id="saeubern-titel"></span></label>
+        </div>
+      </div>
+    </section>
+  </div>
+  <footer class="verteilt">
+    <p id="status" class="leise" role="status"></p>
+    <button id="fertig" class="haupt">Fertig, nächste Line</button>
+  </footer>
+</main>
+
+<dialog id="dialog" aria-labelledby="dialog-titel">
+  <form id="formular">
+    <h2 id="dialog-titel"></h2>
+    <label>Spiel <input name="spiel" required></label>
+    <label>Person <input name="person" required list="bekannte"></label>
+    <datalist id="bekannte"></datalist>
+    <label>Was wird gesagt? <textarea name="text" rows="3" required></textarea></label>
+    <label>Wie soll es klingen? <input name="regie" placeholder="Frustriert, laut"></label>
+    <label>Was passiert gerade? <input name="szene" placeholder="Der Spieler feilscht schon zum dritten Mal."></label>
+    <p id="dialog-fehler" role="alert"></p>
+    <div class="reihe"><button type="button" id="abbrechen">Abbrechen</button><button class="umriss">Speichern</button></div>
+  </form>
+</dialog>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const neu = (tag, eigenschaften, ...kinder) => {
+  const e = Object.assign(document.createElement(tag), eigenschaften);
+  e.append(...kinder);
+  return e;
+};
+const TASTEN = 'Leertaste nimmt auf, P spielt ab, Enter geht zur nächsten Line.';
+const BALKEN = 90;
+const sekunden = (s) => s.toFixed(1).replace('.', ',') + ' s';
+const melden = (text = TASTEN) => { $('status').textContent = text; };
+
+let stand, roh, spiel, id;
+let person = null; // null heißt alle Personen
+let ton = null; // { schluessel, spitzen, dauer } des gewählten Takes
+let strom, recorder, bereitetVor = false;
+let ungesichert = null; // Aufnahme, die noch nicht auf der Festplatte liegt
+const player = new Audio();
+
+const daten = () => stand.spiele[spiel];
+const line = () => daten()?.lines.find((l) => l.id === id);
+const sichtbar = () => daten().lines.filter((l) => !person || l.person === person);
+const nimmtAuf = () => recorder?.state === 'recording';
+
+// ---- Server ----
+async function anfrage(url, optionen) {
+  let antwort;
+  try { antwort = await fetch(url, optionen); } catch {
+    throw new Error('Das Programm läuft nicht mehr. Starte GameVoiceRecorder.exe neu und lass dieses Fenster offen.');
+  }
+  if (!antwort.ok) throw Object.assign(new Error(await antwort.text()), { eingabe: antwort.status < 500 });
+  return antwort;
+}
+const aktion = async (tu, auftrag) =>
+  (await anfrage('/aktion', { method: 'POST', body: JSON.stringify({ tu, ...auftrag }) })).json();
+const adresse = (pfad, s = spiel, i = id) => `${pfad}?${new URLSearchParams({ spiel: s, id: i })}`;
+
+async function laden() {
+  const text = await (await anfrage('/stand')).text();
+  if (text === roh) return;
+  roh = text;
+  stand = JSON.parse(text);
+  zeichnen();
+}
+const versuchen = (tun) => async (...args) => {
+  try { await tun(...args); } catch (e) { melden(e.message); }
+};
+
+// ---- Anzeige ----
+function zeichnen() {
+  const fokus = document.activeElement?.dataset.k;
+  if (!daten()) spiel = Object.keys(stand.spiele).find((s) => stand.spiele[s].lines.some((l) => !l.fertig)) ?? Object.keys(stand.spiele)[0];
+  const d = daten();
+  $('leer').hidden = Boolean(d);
+  $('arbeit').hidden = $('fertig').hidden = !d;
+  $('spiel').replaceChildren(...Object.entries(stand.spiele).map(([k, s]) => new Option(s.name, k, false, k === spiel)), new Option('Neues Spiel anlegen', ''));
+  if (!d) return melden('');
+  if (person && !d.personen[person]) person = null;
+  if (!sichtbar().some((l) => l.id === id)) id = (sichtbar().find((l) => !l.fertig) ?? sichtbar()[0]).id;
+
+  const anzahl = (lines) => `${lines.filter((l) => l.fertig).length}/${lines.length}`;
+  $('personen').replaceChildren(...[[null, 'Alle Personen'], ...Object.entries(d.personen).map(([k, p]) => [k, p.name])].map(([k, name]) => {
+    const b = neu('button', { onclick: () => wechseln(() => { person = k; id = null; }) },
+      neu('span', { textContent: name }), neu('span', { className: 'leise zahl', textContent: anzahl(d.lines.filter((l) => !k || l.person === k)) }));
+    b.ariaPressed = k === person;
+    b.dataset.k = `p-${k}`;
+    return b;
+  }));
+  const fertig = d.lines.filter((l) => l.fertig).length;
+  $('fortschritt').textContent = `${fertig} von ${d.lines.length} fertig`;
+  $('balken').value = fertig / d.lines.length;
+  $('lines').replaceChildren(...sichtbar().map((l) => {
+    const haken = neu('span', { className: l.fertig ? 'haken fertig' : 'haken', role: 'img', ariaLabel: l.fertig ? 'Fertig' : 'Offen' });
+    const b = neu('button', { onclick: () => wechseln(() => { id = l.id; }) }, haken,
+      neu('span', { className: 'text', textContent: l.text }),
+      neu('span', { className: 'meta', textContent: `${d.personen[l.person].name}, von ${l.von}` }));
+    b.ariaPressed = l.id === id;
+    b.dataset.k = `l-${l.id}`;
+    return b;
+  }));
+  document.querySelector('#lines [aria-pressed=true]').scrollIntoView({ block: 'nearest' });
+
+  const l = line(), p = d.personen[l.person];
+  $('person').textContent = p.name;
+  $('kennung').textContent = l.id;
+  $('text').textContent = l.text;
+  $('regie').textContent = l.regie && l.regie.replace(/[.!?]?$/, '.');
+  $('szene').textContent = l.szene;
+  $('takes').replaceChildren(...l.takes.map((t, i) => {
+    const b = neu('button', { textContent: `Take ${i + 1}`, onclick: versuchen(async () => { if (i + 1 === l.take) return; await aktion('take', { spiel, id: l.id, take: i + 1, ...t }); await laden(); }) });
+    b.ariaPressed = i + 1 === l.take;
+    b.dataset.k = `t-${i}`;
+    return b;
+  }));
+  $('werkzeuge').hidden = !l.take;
+  $('saeubern-titel').textContent = `Aufnahmen von ${p.name} säubern`;
+  $('saeubern').checked = p.saeubern;
+  if (fokus) document.querySelector(`[data-k="${CSS.escape(fokus)}"]`)?.focus();
+  tonLaden();
+}
+
+function wechseln(tun) {
+  if (nimmtAuf()) return melden('Stopp zuerst die Aufnahme.');
+  if (ungesichert) return melden('Speicher zuerst deine Aufnahme.');
+  player.pause();
+  tun();
+  melden();
+  zeichnen();
+}
+
+async function tonLaden() {
+  const l = line();
+  const schluessel = l.take ? `${spiel}/${l.id}/${l.take}` : null;
+  if (schluessel === (ton?.schluessel ?? null)) return welleZeichnen();
+  ton = null;
+  welleZeichnen();
+  if (!schluessel) return;
+  try {
+    const puffer = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await (await anfrage(adresse('/take'))).arrayBuffer());
+    const jetzt = line();
+    if (schluessel !== `${spiel}/${jetzt?.id}/${jetzt?.take}`) return;
+    const werte = puffer.getChannelData(0), schritt = Math.ceil(werte.length / BALKEN);
+    const spitzen = Array.from({ length: BALKEN }, (_, i) => werte.subarray(i * schritt, (i + 1) * schritt).reduce((m, w) => Math.max(m, Math.abs(w)), 0));
+    ton = { schluessel, spitzen, dauer: puffer.duration };
+    const { start, ende } = jetzt.takes[jetzt.take - 1];
+    $('start').max = $('ende').max = ton.dauer;
+    $('start').value = start;
+    $('ende').value = ende ?? ton.dauer;
+    welleZeichnen();
+  } catch (e) { melden(e.message); }
+}
+
+function balken(spitzen, an) {
+  while ($('welle').children.length < BALKEN) $('welle').append(document.createElement('span'));
+  [...$('welle').children].forEach((b, i) => {
+    b.style.height = `${Math.max(4, Math.min(1, spitzen[i] ?? 0) * 100)}%`;
+    b.className = an(i) ? 'an' : '';
+  });
+}
+
+function welleZeichnen() {
+  if (nimmtAuf()) return;
+  $('schnitt').hidden = !ton || $('kuerzen').ariaExpanded !== 'true';
+  if (!ton) { $('zeit').textContent = sekunden(0); return balken([], () => false); }
+  const start = Number($('start').value), ende = Number($('ende').value);
+  $('start-wert').textContent = sekunden(start);
+  $('ende-wert').textContent = sekunden(ende);
+  $('zeit').textContent = sekunden(ende - start);
+  balken(ton.spitzen, (i) => { const t = (i + 0.5) / BALKEN * ton.dauer; return t >= start && t <= ende; });
+}
+
+// ---- Aufnehmen ----
+async function mikrofon() {
+  if (strom?.active) return strom;
+  const deviceId = $('mikro').value;
+  // Die Sprachfilter des Browsers verfälschen die Stimme, gesäubert wird erst danach mit FFmpeg.
+  strom = await navigator.mediaDevices.getUserMedia({ audio: {
+    ...(deviceId && { deviceId: { exact: deviceId } }),
+    channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  const geraete = (await navigator.mediaDevices.enumerateDevices()).filter((g) => g.kind === 'audioinput' && g.deviceId);
+  const aktiv = strom.getAudioTracks()[0].getSettings().deviceId;
+  if (geraete.length) $('mikro').replaceChildren(...geraete.map((g) => new Option(g.label || 'Mikrofon', g.deviceId, false, g.deviceId === aktiv)));
+  return strom;
+}
+
+function pegelZeigen() {
+  const ctx = new AudioContext(), analyse = ctx.createAnalyser();
+  ctx.createMediaStreamSource(strom).connect(analyse);
+  const werte = new Float32Array(analyse.fftSize), spitzen = [], beginn = performance.now();
+  (function messen() {
+    if (!nimmtAuf()) { $('welle').className = ''; return ctx.close(); }
+    analyse.getFloatTimeDomainData(werte);
+    spitzen.push(werte.reduce((m, w) => Math.max(m, Math.abs(w)), 0));
+    if (spitzen.length > BALKEN) spitzen.shift();
+    balken(spitzen, (i) => i < spitzen.length);
+    $('zeit').textContent = sekunden((performance.now() - beginn) / 1000);
+    requestAnimationFrame(messen);
+  })();
+}
+
+async function aufnehmen() {
+  if (ungesichert) return sichern();
+  if (nimmtAuf()) return recorder.stop();
+  if (bereitetVor || !line()) return;
+  bereitetVor = true;
+  try {
+    player.pause();
+    await mikrofon();
+    const ziel = { spiel, id }, teile = [];
+    const verlustfrei = 'audio/webm;codecs=pcm';
+    recorder = new MediaRecorder(strom, MediaRecorder.isTypeSupported(verlustfrei) ? { mimeType: verlustfrei } : { audioBitsPerSecond: 256000 });
+    recorder.ondataavailable = (e) => teile.push(e.data);
+    recorder.onstop = () => { ungesichert = { ...ziel, blob: new Blob(teile) }; sichern(); };
+    recorder.start();
+    $('aufnehmen').textContent = 'Stoppen';
+    $('aufnehmen').className = $('welle').className = 'laeuft';
+    melden('Aufnahme läuft.');
+    pegelZeigen();
+  } catch (e) {
+    melden(e.name === 'NotAllowedError'
+      ? 'Das Mikrofon ist gesperrt. Erlaube es in den Windows-Einstellungen unter Datenschutz, Mikrofon. Hilft das nicht: Programm schließen, Ordner %LOCALAPPDATA%\\GameVoiceRecorder löschen, neu starten. Deine Aufnahmen bleiben.'
+      : 'Kein Mikrofon gefunden. Schließ eins an und versuch es nochmal.');
+  } finally { bereitetVor = false; }
+}
+
+async function sichern() {
+  const a = ungesichert;
+  $('aufnehmen').disabled = true;
+  $('aufnehmen').className = '';
+  try {
+    await anfrage(adresse('/take', a.spiel, a.id), { method: 'POST', body: a.blob });
+    ungesichert = null;
+    await laden();
+    melden(`Take ${line().take} ist gespeichert. P spielt ihn ab, Enter geht zur nächsten Line.`);
+  } catch (e) {
+    if (e.eingabe) ungesichert = null;
+    melden(ungesichert ? `${e.message} Deine Aufnahme ist noch da, lass diese Seite offen.` : e.message);
+    welleZeichnen();
+  } finally {
+    $('aufnehmen').disabled = false;
+    $('aufnehmen').textContent = ungesichert ? 'Nochmal speichern' : 'Aufnehmen';
+  }
+}
+
+// ---- Anhören, Säubern, Fertig ----
+const anhoeren = versuchen(async () => {
+  if (nimmtAuf()) return;
+  if (!player.paused) { player.pause(); return melden(); }
+  if (!line()?.take) return melden('Nimm zuerst einen Take auf.');
+  melden('Die Aufnahme wird vorbereitet.');
+  const wofuer = id;
+  const blob = await (await anfrage(adresse('/hoeren'))).blob();
+  if (wofuer !== id || nimmtAuf()) return;
+  URL.revokeObjectURL(player.src);
+  player.src = URL.createObjectURL(blob);
+  player.onended = () => melden();
+  await player.play();
+  melden(`Du hörst Take ${line().take}.`);
+});
+
+const saeubernSetzen = versuchen(async (saeubern) => {
+  const l = line();
+  const fertige = daten().lines.filter((x) => x.person === l.person && x.fertig).length;
+  if (fertige) melden(`${fertige} fertige ${fertige === 1 ? 'Line wird' : 'Lines werden'} neu berechnet.`);
+  player.pause();
+  await aktion('saeubern', { spiel, person: l.person, saeubern });
+  await laden();
+  if (line().take) await anhoeren(); else melden();
+});
+
+const fertigMelden = versuchen(async () => {
+  if (nimmtAuf()) return melden('Stopp zuerst die Aufnahme.');
+  if (ungesichert) return melden('Speicher zuerst deine Aufnahme.');
+  if (!line()?.take) return melden('Nimm zuerst einen Take auf.');
+  if ($('fertig').disabled) return;
+  $('fertig').disabled = true;
+  try {
+    player.pause();
+    const war = id;
+    if (!line().fertig) await aktion('fertig', { spiel, id: war });
+    await laden();
+    const alle = sichtbar(), ab = alle.findIndex((l) => l.id === war);
+    const naechste = [...alle.slice(ab + 1), ...alle.slice(0, ab)].find((l) => !l.fertig);
+    if (naechste) wechseln(() => { id = naechste.id; });
+    else melden(person ? `${daten().personen[person].name} ist fertig gesprochen.` : 'Alles gesprochen.');
+  } finally { $('fertig').disabled = false; }
+});
+
+// ---- Line anlegen und ändern ----
+let bearbeitet = null;
+function dialogOeffnen(titel, werte, aendern = null) {
+  if (nimmtAuf() || ungesichert) return melden('Stopp und speicher zuerst die Aufnahme.');
+  const f = $('formular');
+  f.reset();
+  bearbeitet = aendern;
+  $('dialog-titel').textContent = titel;
+  $('dialog-fehler').textContent = '';
+  for (const [k, w] of Object.entries(werte)) f.elements[k].value = w;
+  f.elements.spiel.disabled = f.elements.person.disabled = Boolean(aendern);
+  $('bekannte').replaceChildren(...Object.values(daten()?.personen ?? {}).map((p) => new Option(p.name)));
+  $('dialog').showModal();
+  [...f.elements].find((e) => !e.disabled && !e.value && e.name)?.focus();
+}
+const neueLine = () => dialogOeffnen('Eigene Line', { spiel: daten()?.name ?? '', person: line() ? daten().personen[line().person].name : '' });
+$('formular').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const f = Object.fromEntries(new FormData(e.target));
+    if (bearbeitet) await aktion('line-aendern', { ...bearbeitet, ...f });
+    else {
+      const angelegt = await aktion('line-neu', f);
+      ({ spiel, id } = angelegt);
+      person = null;
+    }
+    $('dialog').close();
+    await laden();
+    melden();
+  } catch (fehler) { $('dialog-fehler').textContent = fehler.message; }
+};
+$('abbrechen').onclick = () => $('dialog').close();
+
+// ---- Bedienung ----
+$('erste').onclick = $('line-neu').onclick = neueLine;
+$('person-neu').onclick = () => dialogOeffnen('Neue Person mit ihrer ersten Line', { spiel: daten()?.name ?? '' });
+$('bearbeiten').onclick = () => {
+  const { text, regie, szene, person: p } = line();
+  dialogOeffnen('Text ändern', { spiel: daten().name, person: daten().personen[p].name, text, regie, szene }, { spiel, id });
+};
+$('spiel').onchange = () => {
+  const gewaehlt = $('spiel').value;
+  $('spiel').value = spiel ?? '';
+  if (!gewaehlt) return dialogOeffnen('Neues Spiel mit der ersten Line', {});
+  wechseln(() => { spiel = gewaehlt; person = null; id = null; });
+};
+$('mikro').onchange = () => {
+  if (nimmtAuf()) recorder.stop();
+  strom?.getTracks().forEach((t) => t.stop());
+  strom = null;
+};
+$('aufnehmen').onclick = aufnehmen;
+$('anhoeren').onclick = anhoeren;
+$('fertig').onclick = fertigMelden;
+$('audacity').onclick = versuchen(async () => {
+  await aktion('audacity', { spiel, id });
+  await laden();
+  melden(`Take ${line().take} ist eine Kopie und in Audacity offen. Exportier ihn dort als WAV über dieselbe Datei.`);
+});
+$('kuerzen').onclick = () => { $('kuerzen').ariaExpanded = $('kuerzen').ariaExpanded !== 'true'; welleZeichnen(); };
+for (const seite of ['start', 'ende']) {
+  $(seite).oninput = () => {
+    const start = Number($('start').value), ende = Number($('ende').value);
+    if (ende - start < 0.1) $(seite).value = seite === 'start' ? ende - 0.1 : start + 0.1;
+    welleZeichnen();
+  };
+  $(seite).onchange = versuchen(async () => {
+    const ende = Number($('ende').value);
+    await aktion('take', { spiel, id, take: line().take, start: Number($('start').value), ende: ende >= ton.dauer - 0.01 ? null : ende });
+    await laden();
+  });
+}
+$('saeubern').onchange = () => saeubernSetzen($('saeubern').checked);
+
+// Nach Maus und Dialog soll die Leertaste aufnehmen und nicht das letzte Bedienelement auslösen.
+const loslassen = () => document.activeElement.blur();
+addEventListener('click', (e) => { if (e.detail && !$('dialog').open && !e.target.closest('select')) loslassen(); });
+$('dialog').onclose = loslassen;
+for (const auswahl of ['spiel', 'mikro']) $(auswahl).addEventListener('change', () => { if (!$('dialog').open) loslassen(); });
+addEventListener('keydown', (e) => {
+  if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || $('dialog').open || $('arbeit').hidden) return;
+  if (e.target.closest('button, select, textarea, input')) return;
+  const tun = { ' ': aufnehmen, p: anhoeren, P: anhoeren, Enter: fertigMelden }[e.key];
+  if (tun) { e.preventDefault(); tun(); }
+});
+addEventListener('beforeunload', (e) => { if (nimmtAuf() || ungesichert) e.preventDefault(); });
+// In Audacity kann sich der Take geändert haben.
+addEventListener('focus', () => { if (stand && line() && !nimmtAuf()) { ton = null; tonLaden(); } });
+
+// Holt neue Aufträge von Claude, ohne eine Aufnahme oder Eingabe zu stören.
+setInterval(() => {
+  if (!nimmtAuf() && !ungesichert && !$('dialog').open && !document.activeElement?.matches('input[type=range]')) versuchen(laden)();
+}, 2000);
+// Daran merkt das Programm, dass noch ein Fenster offen ist.
+new EventSource('/offen');
+melden();
+versuchen(laden)();
+</script>
+</body>
+</html>

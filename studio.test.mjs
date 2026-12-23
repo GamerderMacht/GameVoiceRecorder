@@ -1,0 +1,95 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-'));
+process.env.VOICE_DATEN = path.join(tmp, 'Aufnahmen');
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+const { rendern } = await import('./ton.mjs');
+const daten = await import('./daten.mjs');
+const cli = (...args) => promisify(execFile)(process.execPath, [path.join(import.meta.dirname, 'voice.mjs'), ...args]);
+
+// 1 s Stille, 2 s Ton, 1 s Stille
+const quelle = path.join(tmp, 'quelle.wav'), stille = path.join(tmp, 'stille.wav');
+execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i',
+  "aevalsrc='between(t,1,3)*0.3*(sin(2*PI*150*t)+sin(2*PI*900*t)*0.5)':d=4:s=48000", quelle]);
+execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '2', stille]);
+
+const messen = (datei) => {
+  const { stderr } = spawnSync('ffmpeg', ['-i', datei, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' });
+  return { max: Number(stderr.match(/max_volume: (\S+) dB/)[1]), dauer: Number(stderr.match(/Duration: 00:00:([\d.]+)/)[1]) };
+};
+const line = (spiel, id) => daten.alleSpiele()[spiel].lines.find((l) => l.id === id);
+
+test('Säubern liefert guten Pegel, schneidet Stille am Rand weg und behält leise Wortenden', async () => {
+  const leise = path.join(tmp, 'leise.wav'), ziel = path.join(tmp, 'ziel.wav');
+  // Spitze etwa -18 dB wie bei einem leisen Mikrofon, die letzte halbe Sekunde ist nochmal 25 dB leiser.
+  execFileSync('ffmpeg', ['-v', 'error', '-i', quelle, '-af', "volume='if(gt(t,2.5),0.018,0.32)':eval=frame", leise]);
+  for (const datei of [quelle, leise]) {
+    await rendern(datei, ziel, true, { start: 0, ende: null });
+    const { max, dauer } = messen(ziel);
+    assert.ok(max > -20 && max <= -0.5, `Spitze ${max} dB`);
+    assert.ok(dauer > 2 && dauer < 2.6, `${dauer} s`);
+  }
+});
+
+test('Kennungen sind sichere Ordnernamen', () => {
+  assert.equal(daten.kennung(' Händler  Größe '), 'haendler_groesse');
+  assert.equal(daten.kennung('Hélène'), 'helene');
+  assert.equal(daten.kennung('../../Windows'), 'windows');
+  assert.equal(daten.kennung('Aux'), 'aux_');
+  assert.throws(() => daten.kennung('!!!'), daten.Eingabefehler);
+});
+
+test('von der Line bis zum Export', async () => {
+  const { spiel, id } = daten.lineAnlegen({ spiel: 'Dungeon Quest', person: 'Händler', text: 'Hallo' });
+  assert.equal(id, 'haendler_001');
+  await assert.rejects(daten.fertigstellen({ spiel, id }), daten.Eingabefehler);
+
+  await daten.takeHinzufuegen(spiel, id, quelle);
+  await daten.takeHinzufuegen(spiel, id, quelle);
+  daten.takeWaehlen({ spiel, id, take: 1, start: 1, ende: 2 });
+  await daten.fertigstellen({ spiel, id });
+  const datei = daten.fertigDatei(spiel, line(spiel, id));
+  assert.ok(messen(datei).dauer < 1.3, 'Schnitt wirkt');
+
+  const original = fs.readFileSync(daten.takeDatei(spiel, line(spiel, id), 1));
+  const vorher = fs.readFileSync(datei);
+  await daten.saeubernSetzen({ spiel, person: 'haendler', saeubern: false });
+  assert.notDeepEqual(fs.readFileSync(datei), vorher, 'fertige Lines werden neu berechnet');
+  assert.deepEqual(fs.readFileSync(daten.takeDatei(spiel, line(spiel, id), 1)), original, 'Original bleibt');
+
+  const { stdout } = await cli('export', '--spiel', 'Dungeon Quest', '--ziel', path.join(tmp, 'spiel'));
+  assert.match(stdout, /1 fertige Lines/);
+  assert.ok(fs.existsSync(path.join(tmp, 'spiel', 'haendler', 'haendler_001.wav')));
+
+  daten.lineAendern({ spiel, id, text: 'Guten Tag' });
+  assert.equal(line(spiel, id).fertig, false, 'neuer Text muss neu gesprochen werden');
+});
+
+test('ein stummer Take wird nicht fertig', async () => {
+  const { spiel, id } = daten.lineAnlegen({ spiel: 'Stumm', person: 'Geist', text: 'Buh' });
+  await daten.takeHinzufuegen(spiel, id, stille);
+  await assert.rejects(daten.fertigstellen({ spiel, id }), daten.Eingabefehler);
+  assert.equal(line(spiel, id).fertig, false);
+});
+
+test('ungültige Eingaben ändern nichts', async () => {
+  const { spiel, id } = daten.lineAnlegen({ spiel: 'Prüfung', person: 'Wache', text: 'Halt' });
+  await assert.rejects(daten.saeubernSetzen({ spiel, person: 'constructor', saeubern: true }), daten.Eingabefehler);
+  assert.throws(() => daten.takeWaehlen({ spiel, id, take: 1, start: 0, ende: null }), daten.Eingabefehler);
+  assert.throws(() => daten.lineAnlegen({ spiel, person: 'Wache', text: ' ' }), daten.Eingabefehler);
+  await assert.rejects(cli('add', '--spiel', 'Prüfung', '--person', 'Neu', '--text', 'x', '--stimme', 'gibtsnicht'));
+  assert.equal(daten.alleSpiele()[spiel].lines.length, 1);
+});
+
+test('gleichzeitige Aufträge gehen nicht verloren', async () => {
+  await Promise.all(Array.from({ length: 12 }, (_, i) => cli('add', '--spiel', 'Viele', '--person', 'Wache', '--text', `Satz ${i}`)));
+  const ids = daten.alleSpiele().viele.lines.map((l) => l.id);
+  assert.equal(new Set(ids).size, 12);
+});

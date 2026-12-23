@@ -1,3 +1,15 @@
+# Game Voice Recorder
+
+Sprachaufnahmen für Spiele aufnehmen, säubern und exportieren, sortiert nach Spiel, Person und Line. Dieses Repository ist ein Fork von [resemble-ai/chatterbox](https://github.com/resemble-ai/chatterbox), die ursprüngliche Anleitung steht darunter.
+
+- **Studio starten:** `GameVoiceRecorder.exe` (Windows, braucht Node.js, FFmpeg und Edge)
+- **Kommandozeile:** `node voice.mjs`
+- **Tests:** `node --test`
+
+Aufnahmen liegen nur lokal im Ordner `Aufnahmen` und werden nicht hochgeladen.
+
+---
+
 ![Chatterbox Multilingual Image](./Chatterbox-Multilingual.png)
 
 

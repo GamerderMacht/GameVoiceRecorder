@@ -46,3 +46,9 @@ checkpoints/
 
 # Ignore generated sample .wav files
 **/*.wav
+
+# Game Voice Recorder: Aufnahmen bleiben auf dem eigenen PC
+Aufnahmen/
+fehler.log
+.venv/
+.claude/settings.local.json
