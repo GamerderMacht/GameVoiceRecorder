@@ -45,6 +45,10 @@ select, dialog input, dialog textarea { width: 100%; min-height: 44px; padding: 
 #lines .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #lines .meta { grid-column: 2; font-size: 13px; color: #485762; }
 .haken { width: 18px; height: 18px; margin-top: 2px; border: 1.5px solid #6b7a85; border-radius: 50%; background: #fff; }
+.haken.neu { border-color: #c4202e; background: #c4202e; color: #fff; font: 700 13px/15px 'Segoe UI', system-ui, sans-serif; text-align: center; }
+#neu { padding: 8px 8px 8px 14px; border: 1px solid #c4202e; border-radius: 6px; background: #fdecee; display: flex; align-items: center; gap: 10px; }
+#neu .haken { flex: none; margin: 0; }
+#neu-text { flex: 1; font-weight: 600; }
 .haken.fertig { border-color: #1d6b45; background: #1d6b45; }
 .haken.fertig::after { content: ''; display: block; width: 4px; height: 8px; margin: 1px 0 0 5px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 
@@ -103,6 +107,7 @@ dialog .reihe { justify-content: flex-end; }
 <section id="liste" aria-label="Zu sprechen">
   <div>
     <div class="verteilt"><h2>Zu sprechen</h2><span id="fortschritt" class="leise zahl"></span></div>
+    <div id="neu" hidden><span class="haken neu" aria-hidden="true">!</span><span id="neu-text" role="status"></span><button id="neu-zeigen" class="schlicht">Anzeigen</button></div>
     <progress id="balken" max="1" value="0" aria-labelledby="fortschritt"></progress>
     <button id="line-neu" class="umriss">Eigene Line anlegen</button>
   </div>
@@ -193,6 +198,10 @@ const line = () => daten()?.lines.find((l) => l.id === id);
 const sichtbar = () => daten().lines.filter((l) => !person || l.person === person);
 const zuSprechen = (l) => !l.fertig && !l.inArbeit;
 const hoerbar = () => { const l = line(); return JSON.stringify([spiel, id, l.take, l.takes[l.take - 1], l.fertig, daten().personen[l.person]]); };
+// Aufträge von Agenten gelten als neu, bis man sie anklickt oder aufnimmt.
+const gesehen = new Set(JSON.parse(localStorage.gesehen ?? '[]'));
+const istNeu = (l, s = spiel) => l.von !== 'dir' && !l.takes.length && !gesehen.has(`${s}/${l.id}`);
+const neueLines = () => Object.entries(stand.spiele).flatMap(([s, d]) => d.lines.filter((l) => istNeu(l, s)).map((l) => ({ spiel: s, id: l.id, name: d.name })));
 const nimmtAuf = () => recorder?.state === 'recording';
 
 // ---- Server ----
@@ -239,11 +248,14 @@ function zeichnen() {
     b.dataset.k = `p-${k}`;
     return b;
   }));
+  const neue = neueLines(), meldung = `${neue.length} neue ${neue.length === 1 ? 'Line' : 'Lines'} für ${[...new Set(neue.map((n) => n.name))].join(', ')}`;
+  $('neu').hidden = !neue.length;
+  if (neue.length && $('neu-text').textContent !== meldung) $('neu-text').textContent = meldung;
   const fertig = d.lines.filter((l) => l.fertig).length;
   $('fortschritt').textContent = `${fertig} von ${d.lines.length} fertig`;
   $('balken').value = fertig / d.lines.length;
   $('lines').replaceChildren(...sichtbar().map((l) => {
-    const haken = neu('span', { className: l.fertig ? 'haken fertig' : 'haken', role: 'img', ariaLabel: l.fertig ? 'Fertig' : l.inArbeit ? 'Wird umgewandelt' : 'Offen' });
+    const haken = neu('span', { className: l.fertig ? 'haken fertig' : istNeu(l) ? 'haken neu' : 'haken', textContent: istNeu(l) ? '!' : '', role: 'img', ariaLabel: l.fertig ? 'Fertig' : istNeu(l) ? 'Neu' : l.inArbeit ? 'Wird umgewandelt' : 'Offen' });
     const b = neu('button', { onclick: () => wechseln(() => { id = l.id; }) }, haken,
       neu('span', { className: 'text', textContent: l.text }),
       neu('span', { className: 'meta', textContent: l.inArbeit ? 'Stimme wird umgewandelt' : l.fehler ? 'Umwandeln fehlgeschlagen, klick nochmal auf Fertig' : `${d.personen[l.person].name}, von ${l.von}` }));
@@ -281,6 +293,10 @@ function wechseln(tun) {
   player.pause();
   tun();
   melden();
+  zeichnen();
+  if (!istNeu(line())) return;
+  gesehen.add(`${spiel}/${id}`);
+  localStorage.gesehen = JSON.stringify([...gesehen]);
   zeichnen();
 }
 
@@ -502,6 +518,7 @@ $('mikro').onchange = () => {
 };
 $('aufnehmen').onclick = aufnehmen;
 $('anhoeren').onclick = anhoeren;
+$('neu-zeigen').onclick = () => { const [erste] = neueLines(); wechseln(() => { ({ spiel, id } = erste); person = null; }); };
 $('fertig').onclick = fertigMelden;
 $('audacity').onclick = versuchen(async () => {
   await aktion('audacity', { spiel, id });
