@@ -68,6 +68,8 @@ h1 { font-size: 40px; line-height: 1.2; font-weight: 600; letter-spacing: -0.01e
 #welle span.an { background: #0a5a83; }
 #welle.laeuft span.an { background: #c4202e; }
 #zeit { min-width: 52px; text-align: right; font-size: 17px; }
+.take { position: relative; }
+.take .weg { position: absolute; top: -9px; right: -9px; width: 24px; min-height: 24px; height: 24px; padding: 0; border: 2px solid #fff; border-radius: 50%; background: #c4202e; color: #fff; font: 700 15px/1 'Segoe UI', system-ui, sans-serif; }
 #takes button[aria-pressed=true] { border-color: #0a5a83; background: #d9e8f0; font-weight: 600; }
 .regler { display: flex; flex-wrap: wrap; gap: 0 40px; }
 .regler label { flex: 1 1 260px; min-height: 44px; display: grid; grid-template-columns: 84px minmax(0, 1fr) 44px; align-items: center; gap: 14px; }
@@ -281,11 +283,13 @@ function zeichnen() {
   $('text').textContent = l.text;
   $('regie').textContent = l.regie && l.regie.replace(/[.!?]?$/, '.');
   $('szene').textContent = l.szene;
-  $('takes').replaceChildren(...l.takes.map((t, i) => {
-    const b = neu('button', { textContent: `Take ${i + 1}`, onclick: versuchen(async () => { if (i + 1 === l.take) return; await aktion('take', { spiel, id: l.id, take: i + 1, ...t }); await laden(); }) });
-    b.ariaPressed = i + 1 === l.take;
+  $('takes').replaceChildren(...l.takes.flatMap((t, i) => {
+    if (!t) return [];
+    const nr = i + 1, gewaehlt = nr === l.take;
+    const b = neu('button', { textContent: `Take ${nr}`, onclick: versuchen(async () => { if (gewaehlt) return; await aktion('take', { spiel, id: l.id, take: nr, ...t }); await laden(); }) });
+    b.ariaPressed = gewaehlt;
     b.dataset.k = `t-${i}`;
-    return b;
+    return neu('span', { className: 'take' }, b, ...(gewaehlt ? [neu('button', { className: 'weg', textContent: '×', title: `Take ${nr} löschen`, ariaLabel: `Take ${nr} löschen`, onclick: () => takeLoeschen(nr) })] : []));
   }));
   if (gehoert !== hoerbar()) { player.pause(); player.hidden = true; gehoert = null; }
   $('werkzeuge').hidden = !l.take;
@@ -562,21 +566,32 @@ $('stimmprobe').onclick = versuchen(async () => {
 const loslassen = () => document.activeElement.blur();
 addEventListener('click', (e) => { if (e.detail && !document.querySelector('dialog[open]') && !e.target.closest('select')) loslassen(); });
 $('dialog').onclose = loslassen;
-$('loeschen').onclick = () => {
+let loeschenBestaetigt;
+function loeschenFragen(titel, text, tun) {
   if (nimmtAuf() || ungesichert) return melden('Stopp und speicher zuerst die Aufnahme.');
-  $('loeschen-text').textContent = `${id}: ${line().text}`;
+  $('loeschen-titel').textContent = titel;
+  $('loeschen-text').textContent = text;
   $('loeschen-dialog').returnValue = '';
+  loeschenBestaetigt = tun;
   $('loeschen-dialog').showModal();
-};
+}
 $('loeschen-dialog').onclose = versuchen(async () => {
   loslassen();
   if ($('loeschen-dialog').returnValue !== 'ja') return;
-  const weg = id;
   player.pause();
-  await aktion('line-loeschen', { spiel, id: weg });
+  const meldung = await loeschenBestaetigt();
   await laden();
-  melden(`${weg} ist gelöscht.`);
+  melden(meldung);
 });
+$('loeschen').onclick = () => {
+  const auftrag = { spiel, id };
+  loeschenFragen('Diese Line löschen?', `${id}: ${line().text}`, async () => { await aktion('line-loeschen', auftrag); return `${auftrag.id} ist gelöscht.`; });
+};
+function takeLoeschen(take) {
+  const auftrag = { spiel, id, take };
+  loeschenFragen(`Take ${take} löschen?`, line().fertig ? 'Die Line gilt danach wieder als offen.' : `${id}: ${line().text}`,
+    async () => { await aktion('take-loeschen', auftrag); return `Take ${take} ist gelöscht.`; });
+}
 for (const auswahl of ['spiel', 'mikro', 'stimme']) $(auswahl).addEventListener('change', () => { if (!document.querySelector('dialog[open]')) loslassen(); });
 addEventListener('keydown', (e) => {
   if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || document.querySelector('dialog[open]') || $('arbeit').hidden) return;

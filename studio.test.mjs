@@ -120,6 +120,23 @@ test('gelöschte Lines bleiben im Papierkorb, ihre Nummer kommt nicht wieder', a
   assert.throws(() => daten.lineLoeschen({ spiel, id }), daten.Eingabefehler);
 });
 
+test('ein gelöschter Take lässt die anderen unberührt', async () => {
+  const { spiel, id } = daten.lineAnlegen({ spiel: 'Takes', person: 'Wache', text: 'Halt' });
+  for (let i = 0; i < 3; i++) await daten.takeHinzufuegen(spiel, id, quelle);
+  await daten.fertigstellen({ spiel, id });
+  daten.takeLoeschen({ spiel, id, take: 1 });
+  assert.deepEqual([line(spiel, id).take, line(spiel, id).fertig], [3, true], 'nicht der gewählte: Line bleibt fertig');
+  daten.takeLoeschen({ spiel, id, take: 3 });
+  assert.deepEqual([line(spiel, id).take, line(spiel, id).fertig], [2, false]);
+  assert.throws(() => daten.takeWaehlen({ spiel, id, take: 3, start: 0, ende: null }), daten.Eingabefehler);
+  await daten.takeHinzufuegen(spiel, id, quelle);
+  assert.equal(line(spiel, id).take, 4, 'Nummern kommen nicht wieder');
+  for (const take of [2, 4]) daten.takeLoeschen({ spiel, id, take });
+  assert.equal(line(spiel, id).take, 0);
+  await assert.rejects(daten.fertigstellen({ spiel, id }), daten.Eingabefehler);
+  assert.equal(fs.readdirSync(path.join(process.env.VOICE_DATEN, spiel, 'geloescht')).length, 4);
+});
+
 test('Agenten haken mit einem Sound ab, aber nie über eine Aufnahme', async () => {
   const { spiel, id } = daten.lineAnlegen({ spiel: 'Sammlung', person: 'Radio', text: 'Hallo' });
   const fertig = (datei) => cli('fertig', '--spiel', 'Sammlung', '--id', id, '--datei', datei);

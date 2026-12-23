@@ -15,6 +15,7 @@ const aktionen = {
   'line-aendern': daten.lineAendern,
   'line-loeschen': daten.lineLoeschen,
   take: daten.takeWaehlen,
+  'take-loeschen': daten.takeLoeschen,
   person: daten.personSetzen,
   stimmprobe: daten.stimmprobeSetzen,
   fertig: daten.fertigstellen,

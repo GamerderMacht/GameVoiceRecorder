@@ -120,10 +120,24 @@ export function lineLoeschen({ spiel: spielName, id }) {
   });
 }
 
+// Der Platz bleibt als null stehen, damit die anderen Takes ihre Nummer und Datei behalten.
+export function takeLoeschen({ spiel: spielName, id, take }) {
+  const spiel = kennung(spielName);
+  aendern(spiel, (daten) => {
+    const line = finden(daten, id);
+    if (!line.takes[take - 1]) throw new Eingabefehler('Diesen Take gibt es nicht.');
+    const datei = takeDatei(spiel, line, take), korb = path.join(ORDNER, spiel, 'geloescht');
+    fs.mkdirSync(korb, { recursive: true });
+    if (fs.existsSync(datei)) fs.renameSync(datei, path.join(korb, path.basename(datei)));
+    line.takes[take - 1] = null;
+    if (line.take === take) Object.assign(line, OFFEN, { take: line.takes.findLastIndex(Boolean) + 1 });
+  });
+}
+
 // Für Agenten: hakt eine Line mit einem Sound aus der Sammlung des Nutzers ab. Eigene Aufnahmen haben immer Vorrang.
 export async function ausSammlung({ spiel, id, datei }) {
   if (!datei || !fs.existsSync(datei)) throw new Eingabefehler(`Die Datei „${datei ?? ''}“ gibt es nicht.`);
-  if (holen(spiel, id).line.takes.length) throw new Eingabefehler(`„${id}“ hat schon eine Aufnahme. Darüber entscheidet der Nutzer im Studio.`);
+  if (holen(spiel, id).line.takes.some(Boolean)) throw new Eingabefehler(`„${id}“ hat schon eine Aufnahme. Darüber entscheidet der Nutzer im Studio.`);
   await takeHinzufuegen(spiel, id, datei, { start: 0, ende: null, sammlung: path.basename(datei) });
   await fertigstellen({ spiel, id });
   return holen(spiel, id).line;
