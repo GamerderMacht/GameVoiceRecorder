@@ -66,7 +66,7 @@ test('von der Line bis zum Export', async () => {
 
   const { stdout } = await cli('export', '--spiel', 'Dungeon Quest', '--ziel', path.join(tmp, 'spiel'));
   assert.match(stdout, /1 fertige Lines/);
-  assert.ok(fs.existsSync(path.join(tmp, 'spiel', 'haendler', 'haendler_001.wav')));
+  assert.ok(fs.existsSync(path.join(tmp, 'spiel', 'haendler_001.wav')));
 
   daten.lineAendern({ spiel, id, text: 'Guten Tag' });
   assert.equal(line(spiel, id).fertig, false, 'neuer Text muss neu gesprochen werden');
@@ -135,6 +135,35 @@ test('ein gelöschter Take lässt die anderen unberührt', async () => {
   assert.equal(line(spiel, id).take, 0);
   await assert.rejects(daten.fertigstellen({ spiel, id }), daten.Eingabefehler);
   assert.equal(fs.readdirSync(path.join(process.env.VOICE_DATEN, spiel, 'geloescht')).length, 4);
+});
+
+test('fertige Lines landen von selbst im verknüpften Ordner', async () => {
+  const { spiel, id } = daten.lineAnlegen({ spiel: 'Unity', person: 'Wache', text: 'Halt' });
+  const ordner = path.join(tmp, 'Voice'), kopie = path.join(ordner, `${id}.wav`);
+  const gleich = () => fs.readFileSync(kopie).equals(fs.readFileSync(daten.fertigDatei(spiel, line(spiel, id))));
+  await assert.rejects(cli('export', '--spiel', 'Unity'), /verknüpft/);
+  for (const falsch of ['Assets/Voice', path.join(tmp, 'fehlt', 'Voice'), quelle])
+    assert.throws(() => daten.projektSetzen({ spiel, ordner: falsch }), daten.Eingabefehler);
+  daten.projektSetzen({ spiel, ordner: `"${ordner}"` });
+  await daten.takeHinzufuegen(spiel, id, quelle);
+  daten.stand();
+  assert.equal(fs.existsSync(kopie), false, 'erst nach „Fertig“');
+  await daten.fertigstellen({ spiel, id });
+  assert.equal(daten.stand()[spiel].imSpiel, 1);
+  assert.ok(gleich());
+
+  daten.takeWaehlen({ spiel, id, take: 1, start: 1, ende: 2 });
+  daten.stand();
+  assert.ok(fs.existsSync(kopie), 'bis zum neuen „Fertig“ bleibt die alte Fassung im Spiel');
+  await daten.fertigstellen({ spiel, id });
+  daten.stand();
+  assert.ok(gleich(), 'neue Fassung ersetzt die alte');
+
+  fs.rmSync(ordner, { recursive: true });
+  assert.match(daten.stand()[spiel].projektFehler, /nicht mehr da/);
+  assert.equal(fs.existsSync(ordner), false);
+  daten.projektSetzen({ spiel, ordner: '' });
+  assert.equal(daten.stand()[spiel].projekt, undefined);
 });
 
 test('Agenten haken mit einem Sound ab, aber nie über eine Aufnahme', async () => {

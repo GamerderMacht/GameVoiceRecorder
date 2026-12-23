@@ -253,14 +253,43 @@ export async function stimmprobeSetzen({ spiel: spielName, id }) {
   } finally { fs.rmSync(neu, { force: true }); }
 }
 
+// Flach nach ID, weil Unity mit Resources.Load genau „<ordner>/<id>“ sucht. IDs sind im Spiel eindeutig.
+const fertigeKopieren = (spiel, daten, ordner) => daten.lines.filter((l) => l.fertig).map((line) => {
+  const quelle = fertigDatei(spiel, line), ziel = path.join(ordner, `${line.id}.wav`);
+  const alt = fs.statSync(ziel, { throwIfNoEntry: false }), neu = fs.statSync(quelle);
+  // Kopien behalten unter Windows das Änderungsdatum, exFAT rundet es auf 10 ms.
+  if (alt?.size !== neu.size || Math.abs(alt.mtimeMs - neu.mtimeMs) > 20) fs.copyFileSync(quelle, ziel);
+  return ziel;
+});
+
 export function exportieren(spielName, ziel) {
   const spiel = kennung(spielName);
   const daten = alleSpiele()[spiel];
   if (!daten) throw new Eingabefehler(`Das Spiel „${spielName}“ gibt es nicht.`);
-  return daten.lines.filter((l) => l.fertig).map((line) => {
-    const datei = path.join(ziel, line.person, `${line.id}.wav`);
-    fs.mkdirSync(path.dirname(datei), { recursive: true });
-    fs.copyFileSync(fertigDatei(spiel, line), datei);
-    return datei;
-  });
+  if (ziel) fs.mkdirSync(ziel, { recursive: true });
+  else if (!daten.projekt) throw new Eingabefehler('Das Spiel ist noch mit keinem Ordner verknüpft. Gib --ziel an oder verknüpf es im Studio.');
+  return fertigeKopieren(spiel, daten, ziel ?? daten.projekt);
+}
+
+export function projektSetzen({ spiel, ordner }) {
+  const ziel = String(ordner ?? '').trim().replace(/^"(.*)"$/, '$1');
+  if (ziel) {
+    if (!path.isAbsolute(ziel) || !fs.existsSync(path.dirname(ziel))) throw new Eingabefehler('Diesen Ordner gibt es nicht.');
+    if (fs.existsSync(ziel) && !fs.statSync(ziel).isDirectory()) throw new Eingabefehler('Das ist eine Datei und kein Ordner.');
+    fs.mkdirSync(ziel, { recursive: true });
+  }
+  aendern(kennung(spiel), (daten) => { daten.projekt = ziel || undefined; });
+}
+
+// Das Studio fragt alle 2 s. So kommt jede fertige Line ins Spiel, auch nach einem Fehler oder von der CLI.
+export function stand() {
+  const spiele = alleSpiele();
+  for (const [spiel, daten] of Object.entries(spiele)) {
+    if (!daten.projekt) continue;
+    try {
+      if (!fs.existsSync(daten.projekt)) throw new Eingabefehler('Der Ordner ist nicht mehr da.');
+      daten.imSpiel = fertigeKopieren(spiel, daten, daten.projekt).length;
+    } catch (e) { daten.projektFehler = e instanceof Eingabefehler ? e.message : `Kopieren klappt gerade nicht (${e.code ?? e.message}).`; }
+  }
+  return spiele;
 }

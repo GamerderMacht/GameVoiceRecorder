@@ -87,7 +87,19 @@ class Programm : Form
         {
             if (a.PermissionKind == CoreWebView2PermissionKind.Microphone && a.Uri.StartsWith(Adresse)) a.State = CoreWebView2PermissionState.Allow;
         };
+        // BeginInvoke, weil ein Dialog mitten im Ereignis das Fenster einfrieren würde.
+        kern.WebMessageReceived += (s, a) =>
+        {
+            var text = a.TryGetWebMessageAsString();
+            if (a.Source.StartsWith(Adresse) && text.StartsWith("ordner:")) BeginInvoke((Action)(() => OrdnerWaehlen(text.Substring(7))));
+        };
         ServerStarten();
+    }
+
+    void OrdnerWaehlen(string bisher)
+    {
+        using (var wahl = new FolderBrowserDialog { Description = "Wohin sollen die fertigen Aufnahmen? Am besten in den Assets-Ordner deines Unity-Projekts.", SelectedPath = bisher })
+            if (wahl.ShowDialog(this) == DialogResult.OK) seite.CoreWebView2.PostWebMessageAsString(wahl.SelectedPath);
     }
 
     void ServerStarten()

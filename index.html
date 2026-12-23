@@ -27,6 +27,9 @@ nav { padding: 24px 16px; display: flex; flex-direction: column; gap: 24px; over
 nav label { display: flex; flex-direction: column; gap: 6px; padding: 0 8px; color: #485762; }
 select, dialog input, dialog textarea { width: 100%; min-height: 44px; padding: 0 10px; color: #15212b; background: #fff; border: 1px solid #a9b5bd; border-radius: 6px; }
 #spiel { font-size: 17px; font-weight: 600; }
+#projekt { padding: 0 8px; margin-top: -12px; display: flex; flex-direction: column; font-size: 14px; }
+#projekt .schlicht { padding: 0; min-height: 32px; font-size: inherit; overflow-wrap: anywhere; }
+#projekt-status.fehler { color: #a51926; font-weight: 600; }
 #personen { display: flex; flex-direction: column; gap: 2px; }
 #personen button { border: 0; background: transparent; padding: 0 12px; display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; }
 #personen button[aria-pressed=true] { background: #cfdde5; font-weight: 600; }
@@ -99,6 +102,12 @@ dialog .reihe { justify-content: flex-end; }
 <body>
 <nav aria-label="Spiele und Personen">
   <label>Spiel <select id="spiel"></select></label>
+  <div id="projekt">
+    <span id="projekt-name"></span>
+    <button id="projekt-zeigen" class="schlicht"></button>
+    <span id="projekt-status" class="leise" role="status"></span>
+    <button id="projekt-aendern" class="schlicht"></button>
+  </div>
   <div>
     <div id="personen"></div>
     <button id="person-neu" class="schlicht">Person hinzufügen</button>
@@ -175,6 +184,16 @@ dialog .reihe { justify-content: flex-end; }
   </form>
 </dialog>
 
+<dialog id="projekt-dialog" aria-labelledby="projekt-titel">
+  <form>
+    <h2 id="projekt-titel"></h2>
+    <label>Ordner für die Aufnahmen <input name="ordner" placeholder="C:\MeinSpiel\Assets\Resources\VoiceLines"></label>
+    <p class="leise">Jede fertige Line wird hierher kopiert und ersetzt dort ihre ältere Fassung. Leer lassen löst die Verknüpfung.</p>
+    <p id="projekt-dialog-fehler" role="alert"></p>
+    <div class="reihe"><button type="button" id="projekt-suchen">Ordner auswählen</button><button type="button" id="projekt-abbrechen">Abbrechen</button><button class="umriss">Speichern</button></div>
+  </form>
+</dialog>
+
 <dialog id="loeschen-dialog" aria-labelledby="loeschen-titel">
   <form method="dialog">
     <h2 id="loeschen-titel">Diese Line löschen?</h2>
@@ -246,9 +265,20 @@ function zeichnen() {
   if (!daten()) spiel = Object.keys(stand.spiele).find((s) => stand.spiele[s].lines.some((l) => !l.fertig)) ?? Object.keys(stand.spiele)[0];
   const d = daten();
   $('leer').hidden = Boolean(d);
+  $('projekt').hidden = !d;
   $('arbeit').hidden = $('fertig').hidden = !d;
   $('spiel').replaceChildren(...Object.entries(stand.spiele).map(([k, s]) => new Option(s.name, k, false, k === spiel)), new Option('Neues Spiel anlegen', ''));
   if (!d) return melden('');
+  // „C:\…\BloodBank\Assets\Audio\Voice“ wird zu Projekt „BloodBank“ und Ordner „Assets\Audio\Voice“.
+  const [, name, ordner] = d.projekt?.match(/([^\\/]+)[\\/](Assets(?:[\\/].*)?)$/i) ?? [, '', d.projekt ?? ''];
+  $('projekt-name').textContent = name && `Unity-Projekt ${name}`;
+  $('projekt-zeigen').hidden = !d.projekt;
+  $('projekt-zeigen').textContent = ordner;
+  $('projekt-zeigen').title = `${d.projekt} im Explorer öffnen`;
+  const lage = d.projektFehler ?? (d.projekt ? `${d.imSpiel} ${d.imSpiel === 1 ? 'Line' : 'Lines'} im Spiel` : '');
+  if ($('projekt-status').textContent !== lage) $('projekt-status').textContent = lage;
+  $('projekt-status').className = d.projektFehler ? 'fehler' : 'leise';
+  $('projekt-aendern').textContent = d.projekt ? 'Ordner ändern' : 'Mit Unity-Projekt verknüpfen';
   if (person && !sichtbar().length) person = null;
   if (!sichtbar().some((l) => l.id === id)) id = (sichtbar().find(zuSprechen) ?? sichtbar()[0]).id;
 
@@ -566,6 +596,29 @@ $('stimmprobe').onclick = versuchen(async () => {
 const loslassen = () => document.activeElement.blur();
 addEventListener('click', (e) => { if (e.detail && !document.querySelector('dialog[open]') && !e.target.closest('select')) loslassen(); });
 $('dialog').onclose = loslassen;
+$('projekt-zeigen').onclick = versuchen(() => aktion('projekt-zeigen', { spiel }));
+const ordnerfeld = document.querySelector('#projekt-dialog input');
+$('projekt-aendern').onclick = () => {
+  if (nimmtAuf() || ungesichert) return melden('Stopp und speicher zuerst die Aufnahme.');
+  $('projekt-titel').textContent = `${daten().name} mit Unity verknüpfen`;
+  $('projekt-dialog-fehler').textContent = '';
+  ordnerfeld.value = daten().projekt ?? '';
+  $('projekt-dialog').showModal();
+};
+// Den Ordnerdialog von Windows öffnet das Programmfenster, eine Webseite bekommt keine Pfade.
+$('projekt-suchen').hidden = !window.chrome?.webview;
+$('projekt-suchen').onclick = () => window.chrome.webview.postMessage(`ordner:${ordnerfeld.value}`);
+window.chrome?.webview?.addEventListener('message', (e) => { ordnerfeld.value = e.data; });
+$('projekt-abbrechen').onclick = () => $('projekt-dialog').close();
+$('projekt-dialog').onclose = loslassen;
+$('projekt-dialog').onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await aktion('projekt', { spiel, ordner: ordnerfeld.value });
+    $('projekt-dialog').close();
+    await laden();
+  } catch (f) { $('projekt-dialog-fehler').textContent = f.message; }
+};
 let loeschenBestaetigt;
 function loeschenFragen(titel, text, tun) {
   if (nimmtAuf() || ungesichert) return melden('Stopp und speicher zuerst die Aufnahme.');

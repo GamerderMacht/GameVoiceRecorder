@@ -19,6 +19,12 @@ const aktionen = {
   person: daten.personSetzen,
   stimmprobe: daten.stimmprobeSetzen,
   fertig: daten.fertigstellen,
+  projekt: daten.projektSetzen,
+  'projekt-zeigen'({ spiel }) {
+    const ordner = daten.alleSpiele()[spiel]?.projekt;
+    if (!ordner || !fs.existsSync(ordner)) throw new daten.Eingabefehler('Der Ordner ist nicht mehr da.');
+    spawn('explorer.exe', [ordner], { detached: true, stdio: 'ignore' }).unref();
+  },
   // Audacity bekommt eine Kopie als neuen Take, das Original bleibt unberührt.
   async audacity(auftrag) {
     if (!fs.existsSync(AUDACITY)) throw new daten.Eingabefehler('Audacity ist nicht installiert. Du bekommst es kostenlos auf audacityteam.org.');
@@ -91,7 +97,7 @@ const server = http.createServer(async (req, res) => {
         return;
       case 'GET /stand':
         wartendeUmwandeln(); // das Fenster fragt alle 2 s, so geht es auch nach Neustart und Fehlern weiter
-        return antwort(200, 'application/json', JSON.stringify({ spiele: daten.alleSpiele() }));
+        return antwort(200, 'application/json', JSON.stringify({ spiele: daten.stand() }));
       case 'GET /take': {
         const line = daten.alleSpiele()[spiel]?.lines.find((l) => l.id === id);
         if (!line?.take) return antwort(404, 'text/plain; charset=utf-8', 'Diesen Take gibt es nicht.');

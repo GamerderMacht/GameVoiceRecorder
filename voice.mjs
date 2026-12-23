@@ -7,7 +7,7 @@ const HILFE = `Sprachaufnahmen für Spiele beauftragen und abholen
   voice add --spiel NAME --person NAME --text TEXT [--regie TEXT] [--szene TEXT] [--von NAME]
   voice list [--spiel NAME] [--status offen|fertig]
   voice fertig --spiel NAME --id ID --datei SOUND
-  voice export --spiel NAME --ziel ORDNER`;
+  voice export --spiel NAME [--ziel ORDNER]`;
 
 const befehle = {
   add(o) {
@@ -30,8 +30,7 @@ const befehle = {
     console.log(inArbeit ? `${o.id} wartet auf die Umwandlung der Stimme, die läuft bei offenem Studio` : `${o.id} ist fertig`);
   },
   export({ spiel, ziel }) {
-    if (!ziel) throw new Eingabefehler('--ziel fehlt.');
-    const dateien = exportieren(spiel, path.resolve(ziel));
+    const dateien = exportieren(spiel, ziel && path.resolve(ziel));
     console.log([...dateien, `${dateien.length} fertige Lines exportiert`].join('\n'));
   },
 };
