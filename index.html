@@ -195,7 +195,7 @@ const nimmtAuf = () => recorder?.state === 'recording';
 async function anfrage(url, optionen) {
   let antwort;
   try { antwort = await fetch(url, optionen); } catch {
-    throw new Error('Das Programm läuft nicht mehr. Starte GameVoiceRecorder.exe neu und lass dieses Fenster offen.');
+    throw new Error('Das Programm startet gerade neu. Versuch es gleich nochmal.');
   }
   if (!antwort.ok) throw Object.assign(new Error(await antwort.text()), { eingabe: antwort.status < 500 });
   return antwort;
@@ -369,7 +369,7 @@ async function aufnehmen() {
     pegelZeigen();
   } catch (e) {
     melden(e.name === 'NotAllowedError'
-      ? 'Das Mikrofon ist gesperrt. Erlaube es in den Windows-Einstellungen unter Datenschutz, Mikrofon. Hilft das nicht: Programm schließen, Ordner %LOCALAPPDATA%\\GameVoiceRecorder löschen, neu starten. Deine Aufnahmen bleiben.'
+      ? 'Das Mikrofon ist gesperrt. Erlaube es in den Windows-Einstellungen unter Datenschutz, Mikrofon, auch für Desktop-Apps.'
       : 'Kein Mikrofon gefunden. Schließ eins an und versuch es nochmal.');
   } finally { bereitetVor = false; }
 }

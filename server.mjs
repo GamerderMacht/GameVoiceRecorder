@@ -2,7 +2,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { exec, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import * as daten from './daten.mjs';
 
 const PORT = 4173;
@@ -126,15 +126,11 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-// Eigenes Edge-Profil: ohne Adresszeile, Tabs und Erweiterungen, die Mikrofon-Freigabe bleibt gespeichert.
-const fensterOeffnen = () => FENSTER && exec(`start "" msedge --app=http://${HOST} --user-data-dir="${path.join(process.env.LOCALAPPDATA, 'GameVoiceRecorder')}" --no-first-run --allow-browser-signin=false --disable-sync --disable-extensions --window-size=1400,900`);
 server.on('error', (e) => {
   if (e.code !== 'EADDRINUSE') throw e;
   console.log('Das Studio läuft schon.');
-  fensterOeffnen();
 });
 server.listen(PORT, 'localhost', () => {
   console.log(`Studio: http://${HOST}`);
-  fensterOeffnen();
   endeIn(60);
 });
