@@ -68,6 +68,7 @@ h1 { font-size: 40px; line-height: 1.2; font-weight: 600; letter-spacing: -0.01e
 .regler { display: flex; flex-wrap: wrap; gap: 0 40px; }
 .regler label { flex: 1 1 260px; min-height: 44px; display: grid; grid-template-columns: 84px minmax(0, 1fr) 44px; align-items: center; gap: 14px; }
 .regler output { text-align: right; }
+#stimme { width: auto; }
 .schalter { min-height: 44px; display: flex; align-items: center; gap: 10px; }
 .schalter input { width: 20px; height: 20px; }
 main > footer { border-top: 1px solid #cbd4da; padding: 16px 40px; }
@@ -135,8 +136,13 @@ dialog .reihe { justify-content: flex-end; }
           <button id="anhoeren">Anhören</button>
           <button id="kuerzen" aria-expanded="false" aria-controls="schnitt">Anfang und Ende kürzen</button>
           <button id="audacity">In Audacity öffnen</button>
-          <label class="schalter"><input id="saeubern" type="checkbox"><span id="saeubern-titel"></span></label>
         </div>
+      </div>
+      <div class="reihe">
+        <label class="schalter"><span id="stimme-titel"></span>
+          <select id="stimme"><option value="original">Original</option><option value="ich">Meine Stimme, aufbereitet</option><option value="beispiel">Beispielstimme</option></select></label>
+        <button id="stimmprobe">Als meine Stimme merken</button>
+        <label class="schalter"><input id="saeubern" type="checkbox">Aufnahmen säubern</label>
       </div>
     </section>
   </div>
@@ -182,6 +188,7 @@ const player = new Audio();
 const daten = () => stand.spiele[spiel];
 const line = () => daten()?.lines.find((l) => l.id === id);
 const sichtbar = () => daten().lines.filter((l) => !person || l.person === person);
+const zuSprechen = (l) => !l.fertig && !l.inArbeit;
 const nimmtAuf = () => recorder?.state === 'recording';
 
 // ---- Server ----
@@ -218,7 +225,7 @@ function zeichnen() {
   $('spiel').replaceChildren(...Object.entries(stand.spiele).map(([k, s]) => new Option(s.name, k, false, k === spiel)), new Option('Neues Spiel anlegen', ''));
   if (!d) return melden('');
   if (person && !d.personen[person]) person = null;
-  if (!sichtbar().some((l) => l.id === id)) id = (sichtbar().find((l) => !l.fertig) ?? sichtbar()[0]).id;
+  if (!sichtbar().some((l) => l.id === id)) id = (sichtbar().find(zuSprechen) ?? sichtbar()[0]).id;
 
   const anzahl = (lines) => `${lines.filter((l) => l.fertig).length}/${lines.length}`;
   $('personen').replaceChildren(...[[null, 'Alle Personen'], ...Object.entries(d.personen).map(([k, p]) => [k, p.name])].map(([k, name]) => {
@@ -232,10 +239,10 @@ function zeichnen() {
   $('fortschritt').textContent = `${fertig} von ${d.lines.length} fertig`;
   $('balken').value = fertig / d.lines.length;
   $('lines').replaceChildren(...sichtbar().map((l) => {
-    const haken = neu('span', { className: l.fertig ? 'haken fertig' : 'haken', role: 'img', ariaLabel: l.fertig ? 'Fertig' : 'Offen' });
+    const haken = neu('span', { className: l.fertig ? 'haken fertig' : 'haken', role: 'img', ariaLabel: l.fertig ? 'Fertig' : l.inArbeit ? 'Wird umgewandelt' : 'Offen' });
     const b = neu('button', { onclick: () => wechseln(() => { id = l.id; }) }, haken,
       neu('span', { className: 'text', textContent: l.text }),
-      neu('span', { className: 'meta', textContent: `${d.personen[l.person].name}, von ${l.von}` }));
+      neu('span', { className: 'meta', textContent: l.inArbeit ? 'Stimme wird umgewandelt' : l.fehler ? 'Umwandeln fehlgeschlagen, klick nochmal auf Fertig' : `${d.personen[l.person].name}, von ${l.von}` }));
     b.ariaPressed = l.id === id;
     b.dataset.k = `l-${l.id}`;
     return b;
@@ -255,7 +262,9 @@ function zeichnen() {
     return b;
   }));
   $('werkzeuge').hidden = !l.take;
-  $('saeubern-titel').textContent = `Aufnahmen von ${p.name} säubern`;
+  $('stimmprobe').hidden = !l.take;
+  $('stimme-titel').textContent = `Stimme von ${p.name}`;
+  $('stimme').value = p.stimme ?? 'original';
   $('saeubern').checked = p.saeubern;
   if (fokus) document.querySelector(`[data-k="${CSS.escape(fokus)}"]`)?.focus();
   tonLaden();
@@ -397,17 +406,21 @@ const anhoeren = versuchen(async () => {
   player.src = URL.createObjectURL(blob);
   player.onended = () => melden();
   await player.play();
-  melden(`Du hörst Take ${line().take}.`);
+  melden(line().fertig ? 'Du hörst die fertige Line.' : `Du hörst Take ${line().take}${$('stimme').value === 'original' ? '' : ', noch ohne Umwandlung'}.`);
 });
 
-const saeubernSetzen = versuchen(async (saeubern) => {
-  const l = line();
+const personSetzen = versuchen(async (aenderung) => {
+  const l = line(), { saeubern, stimme = 'original' } = daten().personen[l.person], einstellung = { saeubern, stimme, ...aenderung };
+  // Bis der Server zustimmt, bleibt die alte Auswahl stehen.
+  $('stimme').value = stimme;
   const fertige = daten().lines.filter((x) => x.person === l.person && x.fertig).length;
   if (fertige) melden(`${fertige} fertige ${fertige === 1 ? 'Line wird' : 'Lines werden'} neu berechnet.`);
   player.pause();
-  await aktion('saeubern', { spiel, person: l.person, saeubern });
+  await aktion('person', { spiel, person: l.person, ...einstellung });
   await laden();
-  if (line().take) await anhoeren(); else melden();
+  if (einstellung.stimme !== 'original') melden(fertige ? 'Die fertigen Lines werden umgewandelt, etwa eine halbe Minute pro Line. Du kannst weiter aufnehmen.' : 'Umgewandelt wird, sobald du auf Fertig klickst.');
+  else if (line().take) await anhoeren();
+  else melden();
 });
 
 const fertigMelden = versuchen(async () => {
@@ -419,10 +432,10 @@ const fertigMelden = versuchen(async () => {
   try {
     player.pause();
     const war = id;
-    if (!line().fertig) await aktion('fertig', { spiel, id: war });
+    if (zuSprechen(line())) await aktion('fertig', { spiel, id: war });
     await laden();
     const alle = sichtbar(), ab = alle.findIndex((l) => l.id === war);
-    const naechste = [...alle.slice(ab + 1), ...alle.slice(0, ab)].find((l) => !l.fertig);
+    const naechste = [...alle.slice(ab + 1), ...alle.slice(0, ab)].find(zuSprechen);
     if (naechste) wechseln(() => { id = naechste.id; });
     else melden(person ? `${daten().personen[person].name} ist fertig gesprochen.` : 'Alles gesprochen.');
   } finally { $('fertig').disabled = false; }
@@ -500,13 +513,18 @@ for (const seite of ['start', 'ende']) {
     await laden();
   });
 }
-$('saeubern').onchange = () => saeubernSetzen($('saeubern').checked);
+$('saeubern').onchange = () => personSetzen({ saeubern: $('saeubern').checked });
+$('stimme').onchange = () => personSetzen({ stimme: $('stimme').value });
+$('stimmprobe').onclick = versuchen(async () => {
+  await aktion('stimmprobe', { spiel, id });
+  melden(`Take ${line().take} ist jetzt deine Stimmprobe, für alle Lines, die du ab jetzt fertig machst.`);
+});
 
 // Nach Maus und Dialog soll die Leertaste aufnehmen und nicht das letzte Bedienelement auslösen.
 const loslassen = () => document.activeElement.blur();
 addEventListener('click', (e) => { if (e.detail && !$('dialog').open && !e.target.closest('select')) loslassen(); });
 $('dialog').onclose = loslassen;
-for (const auswahl of ['spiel', 'mikro']) $(auswahl).addEventListener('change', () => { if (!$('dialog').open) loslassen(); });
+for (const auswahl of ['spiel', 'mikro', 'stimme']) $(auswahl).addEventListener('change', () => { if (!$('dialog').open) loslassen(); });
 addEventListener('keydown', (e) => {
   if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || $('dialog').open || $('arbeit').hidden) return;
   if (e.target.closest('button, select, textarea, input')) return;

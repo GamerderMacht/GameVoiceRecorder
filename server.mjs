@@ -14,7 +14,8 @@ const aktionen = {
   'line-neu': daten.lineAnlegen,
   'line-aendern': daten.lineAendern,
   take: daten.takeWaehlen,
-  saeubern: daten.saeubernSetzen,
+  person: daten.personSetzen,
+  stimmprobe: daten.stimmprobeSetzen,
   fertig: daten.fertigstellen,
   // Audacity bekommt eine Kopie als neuen Take, das Original bleibt unberührt.
   async audacity(auftrag) {
@@ -42,7 +43,19 @@ async function koerper(req) {
 let schlange = Promise.resolve();
 const nacheinander = (tun) => (schlange = schlange.catch(() => {}).then(tun));
 
-// Als Programm endet der Server, sobald das letzte Fenster zu ist. Laufende Änderungen werden noch fertig.
+const protokoll = (e) => {
+  console.error(e);
+  fs.appendFileSync(path.join(import.meta.dirname, 'fehler.log'), `${new Date().toLocaleString('de')} ${e.stack}\n`);
+};
+
+let wandeltUm = false;
+async function wartendeUmwandeln() {
+  if (wandeltUm) return;
+  wandeltUm = true;
+  try { while (await daten.naechsteUmwandeln(nacheinander)); } catch (e) { protokoll(e); } finally { wandeltUm = false; }
+}
+
+// Als Programm endet der Server, sobald das letzte Fenster zu ist. Laufende Änderungen werden noch fertig, das Umwandeln geht beim nächsten Start weiter.
 const FENSTER = process.argv.includes('--fenster');
 const offeneFenster = new Set();
 let ende;
@@ -75,6 +88,7 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' }).flushHeaders();
         return;
       case 'GET /stand':
+        wartendeUmwandeln(); // das Fenster fragt alle 2 s, so geht es auch nach Neustart und Fehlern weiter
         return antwort(200, 'application/json', JSON.stringify({ spiele: daten.alleSpiele() }));
       case 'GET /take': {
         const line = daten.alleSpiele()[spiel]?.lines.find((l) => l.id === id);
@@ -83,6 +97,8 @@ const server = http.createServer(async (req, res) => {
       }
       case 'GET /hoeren':
         return antwort(200, 'audio/wav', await nacheinander(() => tempdatei(async (datei) => {
+          const line = daten.alleSpiele()[spiel]?.lines.find((l) => l.id === id);
+          if (line?.fertig) return fs.readFileSync(daten.fertigDatei(spiel, line));
           await daten.vorschau(spiel, id, datei);
           return fs.readFileSync(datei);
         })));
@@ -103,8 +119,7 @@ const server = http.createServer(async (req, res) => {
     antwort(404, 'text/plain; charset=utf-8', 'Nicht gefunden');
   } catch (e) {
     if (e instanceof daten.Eingabefehler) return antwort(400, 'text/plain; charset=utf-8', e.message);
-    console.error(e);
-    fs.appendFileSync(path.join(import.meta.dirname, 'fehler.log'), `${new Date().toLocaleString('de')} ${e.stack}\n`);
+    protokoll(e);
     antwort(500, 'text/plain; charset=utf-8', e.code === 'ENOENT' && e.syscall?.startsWith('spawn')
       ? 'FFmpeg fehlt. Installiere es im Terminal mit: winget install Gyan.FFmpeg.Essentials'
       : 'Das hat nicht geklappt. Details stehen in der Datei fehler.log.');

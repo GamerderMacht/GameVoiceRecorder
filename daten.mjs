@@ -1,8 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ffmpeg, rendern } from './ton.mjs';
+import { chatterboxDa, ffmpeg, rendern, umwandeln } from './ton.mjs';
 
 export const ORDNER = process.env.VOICE_DATEN ?? path.join(import.meta.dirname, 'Aufnahmen');
+
+const STIMMPROBE = path.join(ORDNER, 'meine-stimme.wav');
+const STIMMEN = ['original', 'ich', 'beispiel'];
+const istUmgewandelt = (person) => (person.stimme ?? 'original') !== 'original';
+const OFFEN = { fertig: false, inArbeit: undefined, fehler: undefined };
 
 // Fehler, die der Nutzer selbst beheben kann. Alles andere ist ein Programmfehler.
 export class Eingabefehler extends Error {}
@@ -94,7 +99,7 @@ export function lineAendern({ spiel, id, ...rest }) {
   const inhalt = texte(rest);
   aendern(kennung(spiel), (daten) => {
     const line = finden(daten, id);
-    if (line.text !== inhalt.text) line.fertig = false;
+    if (line.text !== inhalt.text) Object.assign(line, OFFEN);
     Object.assign(line, inhalt);
   });
 }
@@ -105,7 +110,7 @@ export function takeWaehlen({ spiel, id, take, start, ende }) {
     if (!line.takes[take - 1]) throw new Eingabefehler('Diesen Take gibt es nicht.');
     if (!(start >= 0) || !(ende === null || ende > start)) throw new Eingabefehler('Das Ende muss nach dem Anfang liegen.');
     line.takes[take - 1] = { start, ende };
-    Object.assign(line, { take, fertig: false });
+    Object.assign(line, OFFEN, { take });
   });
 }
 
@@ -121,7 +126,7 @@ export async function takeHinzufuegen(spielName, id, quelle, schnitt = { start: 
   aendern(spiel, (daten) => {
     const l = finden(daten, id);
     l.takes.push(schnitt);
-    Object.assign(l, { take: nr, fertig: false });
+    Object.assign(l, OFFEN, { take: nr });
   });
   return ziel;
 }
@@ -140,7 +145,10 @@ export async function vorschau(spielName, id, ziel) {
 }
 
 export async function fertigstellen({ spiel: spielName, id }) {
-  const { spiel, line } = holen(spielName, id);
+  const { spiel, line, person } = holen(spielName, id);
+  if (!line.take) throw new Eingabefehler('Nimm zuerst einen Take auf.');
+  // Umwandeln dauert etwa eine halbe Minute, das macht naechsteUmwandeln() im Hintergrund.
+  if (istUmgewandelt(person)) return aendern(spiel, (daten) => { Object.assign(finden(daten, id), OFFEN, { inArbeit: true }); });
   const ziel = fertigDatei(spiel, line);
   // Erst daneben rendern, damit eine gute fertige Datei nie durch eine kaputte ersetzt wird.
   const neu = ziel.replace(/\.wav$/, '.neu.wav');
@@ -148,18 +156,58 @@ export async function fertigstellen({ spiel: spielName, id }) {
     await vorschau(spiel, id, neu);
     fs.renameSync(neu, ziel);
   } finally { fs.rmSync(neu, { force: true }); }
-  aendern(spiel, (daten) => { finden(daten, id).fertig = true; });
+  aendern(spiel, (daten) => { Object.assign(finden(daten, id), OFFEN, { fertig: true }); });
 }
 
-export async function saeubernSetzen({ spiel: spielName, person, saeubern }) {
+// Gibt false zurück, wenn nichts wartet. nacheinander reiht kurze Schritte ein, das lange Umwandeln blockiert niemanden.
+export async function naechsteUmwandeln(nacheinander, umwandelnMit = umwandeln) {
+  const [spiel, daten] = Object.entries(alleSpiele()).find(([, d]) => d.lines.some((l) => l.inArbeit)) ?? [];
+  if (!spiel) return false;
+  const line = daten.lines.find((l) => l.inArbeit);
+  const zustand = (d) => { const l = finden(d, line.id); return JSON.stringify([l.inArbeit, l.take, l.takes[l.take - 1], d.personen[l.person]]); };
+  const vorher = zustand(daten), ziel = fertigDatei(spiel, line);
+  const quelle = ziel.replace(/\.wav$/, '.quelle.wav'), neu = ziel.replace(/\.wav$/, '.stimme.wav');
+  try {
+    await nacheinander(() => vorschau(spiel, line.id, quelle));
+    await umwandelnMit(quelle, neu, daten.personen[line.person].stimme === 'ich' ? STIMMPROBE : undefined);
+    await nacheinander(() => aendern(spiel, (d) => {
+      // Inzwischen geändert: verwerfen. Wartet die Line noch, kommt sie im nächsten Durchgang neu dran.
+      if (zustand(d) !== vorher) return;
+      fs.renameSync(neu, ziel);
+      Object.assign(finden(d, line.id), OFFEN, { fertig: true });
+    }));
+  } catch (e) {
+    aendern(spiel, (d) => { if (zustand(d) === vorher) Object.assign(finden(d, line.id), OFFEN, { fehler: true }); });
+    throw e;
+  } finally { for (const datei of [quelle, neu]) fs.rmSync(datei, { force: true }); }
+  return true;
+}
+
+export async function personSetzen({ spiel: spielName, person, saeubern, stimme }) {
   const spiel = kennung(spielName);
-  const fertige = aendern(spiel, (daten) => {
+  if (!STIMMEN.includes(stimme)) throw new Eingabefehler('Diese Stimme gibt es nicht.');
+  if (stimme !== 'original' && !chatterboxDa()) throw new Eingabefehler('Chatterbox ist nicht eingerichtet. Die Anleitung steht in der README.');
+  if (stimme === 'ich' && !fs.existsSync(STIMMPROBE)) throw new Eingabefehler('Such dir zuerst einen guten Take aus und klick auf „Als meine Stimme merken“.');
+  const betroffen = aendern(spiel, (daten) => {
     if (!Object.hasOwn(daten.personen, person)) throw new Eingabefehler('Diese Person gibt es nicht.');
-    daten.personen[person].saeubern = Boolean(saeubern);
-    return daten.lines.filter((l) => l.person === person && l.fertig);
+    Object.assign(daten.personen[person], { saeubern: Boolean(saeubern), stimme });
+    return daten.lines.filter((l) => l.person === person && (l.fertig || l.inArbeit));
   });
   // shortcut: rendert alle fertigen Lines der Person nacheinander, ab etwa 100 Lines im Hintergrund machen
-  for (const line of fertige) await fertigstellen({ spiel, id: line.id });
+  for (const line of betroffen) await fertigstellen({ spiel, id: line.id });
+}
+
+// Gilt für alle Spiele, aber nur für Lines, die danach fertig werden.
+export async function stimmprobeSetzen({ spiel: spielName, id }) {
+  const { spiel, line } = holen(spielName, id);
+  if (!line.take) throw new Eingabefehler('Nimm zuerst einen Take auf.');
+  const neu = path.join(ORDNER, 'meine-stimme.neu.wav');
+  try {
+    // Ohne Säubern, denn das nimmt der Stimme Höhen.
+    await rendern(takeDatei(spiel, line, line.take), neu, false, line.takes[line.take - 1]);
+    if (fs.statSync(neu).size < 5 * 48000 * 2) throw new Eingabefehler('Die Stimmprobe ist zu kurz. Nimm einen Take mit mindestens 5 Sekunden.');
+    fs.renameSync(neu, STIMMPROBE);
+  } finally { fs.rmSync(neu, { force: true }); }
 }
 
 export function exportieren(spielName, ziel) {

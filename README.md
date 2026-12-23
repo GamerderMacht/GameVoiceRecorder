@@ -5,6 +5,7 @@ Sprachaufnahmen für Spiele aufnehmen, säubern und exportieren, sortiert nach S
 - **Studio starten:** `GameVoiceRecorder.exe` (Windows, braucht Node.js, FFmpeg und Edge)
 - **Kommandozeile:** `node voice.mjs`
 - **Tests:** `node --test`
+- **Stimmen umwandeln (Chatterbox) einrichten:** `py -3.12 -m venv .venv`, dann `.venv\Scripts\pip install -e .`, dann [conds.pt](https://huggingface.co/ResembleAI/chatterbox/resolve/main/conds.pt) und [s3gen.safetensors](https://huggingface.co/ResembleAI/chatterbox/resolve/main/s3gen.safetensors) in den Ordner `checkpoints` legen
 
 Aufnahmen liegen nur lokal im Ordner `Aufnahmen` und werden nicht hochgeladen.
 

@@ -60,7 +60,7 @@ test('von der Line bis zum Export', async () => {
 
   const original = fs.readFileSync(daten.takeDatei(spiel, line(spiel, id), 1));
   const vorher = fs.readFileSync(datei);
-  await daten.saeubernSetzen({ spiel, person: 'haendler', saeubern: false });
+  await daten.personSetzen({ spiel, person: 'haendler', saeubern: false, stimme: 'original' });
   assert.notDeepEqual(fs.readFileSync(datei), vorher, 'fertige Lines werden neu berechnet');
   assert.deepEqual(fs.readFileSync(daten.takeDatei(spiel, line(spiel, id), 1)), original, 'Original bleibt');
 
@@ -79,9 +79,39 @@ test('ein stummer Take wird nicht fertig', async () => {
   assert.equal(line(spiel, id).fertig, false);
 });
 
+test('Umwandeln läuft im Hintergrund und verwirft Veraltetes', async () => {
+  const sofort = (tun) => tun();
+  const { spiel, id } = daten.lineAnlegen({ spiel: 'Wandel', person: 'Radio', text: 'Hallo' });
+  await daten.takeHinzufuegen(spiel, id, quelle);
+  await assert.rejects(daten.personSetzen({ spiel, person: 'radio', saeubern: true, stimme: 'ich' }), daten.Eingabefehler, 'ohne Stimmprobe');
+  await assert.rejects(daten.stimmprobeSetzen({ spiel, id }), daten.Eingabefehler, 'zu kurz');
+  await daten.fertigstellen({ spiel, id });
+  await daten.personSetzen({ spiel, person: 'radio', saeubern: true, stimme: 'beispiel' });
+  assert.deepEqual([line(spiel, id).fertig, line(spiel, id).inArbeit], [false, true]);
+
+  const datei = daten.fertigDatei(spiel, line(spiel, id));
+  const kopie = async (von, nach) => fs.writeFileSync(nach, 'umgewandelt');
+  // Während des Umwandelns kommt ein neuer Take: das alte Ergebnis darf nicht als fertig gelten.
+  await daten.naechsteUmwandeln(sofort, async (...a) => { await kopie(...a); await daten.takeHinzufuegen(spiel, id, quelle); });
+  assert.equal(line(spiel, id).fertig, false);
+  assert.notEqual(fs.readFileSync(datei, 'utf8'), 'umgewandelt');
+  assert.equal(await daten.naechsteUmwandeln(sofort, kopie), false, 'der neue Take wartet auf „Fertig“');
+
+  await daten.fertigstellen({ spiel, id });
+  await assert.rejects(daten.naechsteUmwandeln(sofort, async () => { throw new Error('kaputt'); }));
+  assert.equal(line(spiel, id).fehler, true);
+  assert.equal(await daten.naechsteUmwandeln(sofort, kopie), false, 'kein endloses Wiederholen');
+
+  await daten.fertigstellen({ spiel, id });
+  assert.equal(await daten.naechsteUmwandeln(sofort, kopie), true);
+  assert.equal(line(spiel, id).fertig, true);
+  assert.equal(fs.readFileSync(datei, 'utf8'), 'umgewandelt');
+  assert.deepEqual(fs.readdirSync(path.dirname(datei)).sort(), [`${id}.wav`, 'takes']);
+});
+
 test('ungültige Eingaben ändern nichts', async () => {
   const { spiel, id } = daten.lineAnlegen({ spiel: 'Prüfung', person: 'Wache', text: 'Halt' });
-  await assert.rejects(daten.saeubernSetzen({ spiel, person: 'constructor', saeubern: true }), daten.Eingabefehler);
+  await assert.rejects(daten.personSetzen({ spiel, person: 'constructor', saeubern: true, stimme: 'original' }), daten.Eingabefehler);
   assert.throws(() => daten.takeWaehlen({ spiel, id, take: 1, start: 0, ende: null }), daten.Eingabefehler);
   assert.throws(() => daten.lineAnlegen({ spiel, person: 'Wache', text: ' ' }), daten.Eingabefehler);
   await assert.rejects(cli('add', '--spiel', 'Prüfung', '--person', 'Neu', '--text', 'x', '--stimme', 'gibtsnicht'));
