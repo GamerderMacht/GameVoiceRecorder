@@ -7,7 +7,7 @@ Sprachaufnahmen für Spiele aufnehmen, säubern und exportieren, sortiert nach S
 - **Tests:** `node --test`
 - **Stimmen umwandeln (Chatterbox) einrichten:** `py -3.12 -m venv .venv`, dann `.venv\Scripts\pip install -e .`, dann [conds.pt](https://huggingface.co/ResembleAI/chatterbox/resolve/main/conds.pt) und [s3gen.safetensors](https://huggingface.co/ResembleAI/chatterbox/resolve/main/s3gen.safetensors) in den Ordner `checkpoints` legen
 
-Aufnahmen liegen nur lokal im Ordner `Aufnahmen` und werden nicht hochgeladen.
+Die auswählbaren Stimmen liegen in `stimmen`, Herkunft und Lizenz stehen in [QUELLE.md](stimmen/QUELLE.md). Aufnahmen liegen nur lokal im Ordner `Aufnahmen` und werden nicht hochgeladen.
 
 ---
 

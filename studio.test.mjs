@@ -109,6 +109,24 @@ test('Umwandeln läuft im Hintergrund und verwirft Veraltetes', async () => {
   assert.deepEqual(fs.readdirSync(path.dirname(datei)).sort(), [`${id}.wav`, 'takes']);
 });
 
+test('jede auswählbare Stimme wird mit ihrer eigenen Probe umgewandelt', async () => {
+  const auswahl = fs.readFileSync(path.join(import.meta.dirname, 'index.html'), 'utf8').match(/<select id="stimme">.*?<\/select>/s)[0];
+  const namen = [...auswahl.matchAll(/value="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(namen.slice(3).sort(), [...daten.FREMDE_STIMMEN].sort());
+  const { spiel, id } = daten.lineAnlegen({ spiel: 'Stimmen', person: 'Mom', text: 'Sam?' });
+  await daten.takeHinzufuegen(spiel, id, quelle);
+  await daten.fertigstellen({ spiel, id });
+  for (const stimme of daten.FREMDE_STIMMEN) {
+    await daten.personSetzen({ spiel, person: 'mom', saeubern: true, stimme });
+    await daten.naechsteUmwandeln((tun) => tun(), async (von, nach, probe) => {
+      assert.equal(path.basename(probe), `${stimme}.flac`);
+      assert.ok(fs.existsSync(probe));
+      fs.writeFileSync(nach, 'x');
+    });
+    assert.equal(line(spiel, id).fertig, true);
+  }
+});
+
 test('gelöschte Lines bleiben im Papierkorb, ihre Nummer kommt nicht wieder', async () => {
   const { spiel, id } = daten.lineAnlegen({ spiel: 'Weg', person: 'Wache', text: 'Halt' });
   await daten.takeHinzufuegen(spiel, id, quelle);

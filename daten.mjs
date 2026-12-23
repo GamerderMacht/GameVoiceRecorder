@@ -5,7 +5,10 @@ import { chatterboxDa, ffmpeg, rendern, umwandeln } from './ton.mjs';
 export const ORDNER = process.env.VOICE_DATEN ?? path.join(import.meta.dirname, 'Aufnahmen');
 
 const STIMMPROBE = path.join(ORDNER, 'meine-stimme.wav');
-const STIMMEN = ['original', 'ich', 'beispiel'];
+const FREMDE = path.join(import.meta.dirname, 'stimmen');
+export const FREMDE_STIMMEN = fs.readdirSync(FREMDE).filter((f) => f.endsWith('.flac')).map((f) => path.parse(f).name);
+const STIMMEN = ['original', 'ich', 'beispiel', ...FREMDE_STIMMEN];
+const stimmprobe = (stimme) => stimme === 'ich' ? STIMMPROBE : FREMDE_STIMMEN.includes(stimme) ? path.join(FREMDE, `${stimme}.flac`) : undefined;
 const istUmgewandelt = (person) => (person.stimme ?? 'original') !== 'original';
 const OFFEN = { fertig: false, inArbeit: undefined, fehler: undefined };
 
@@ -212,7 +215,7 @@ export async function naechsteUmwandeln(nacheinander, umwandelnMit = umwandeln) 
   const quelle = ziel.replace(/\.wav$/, '.quelle.wav'), neu = ziel.replace(/\.wav$/, '.stimme.wav');
   try {
     await nacheinander(() => vorschau(spiel, line.id, quelle));
-    await umwandelnMit(quelle, neu, daten.personen[line.person].stimme === 'ich' ? STIMMPROBE : undefined);
+    await umwandelnMit(quelle, neu, stimmprobe(daten.personen[line.person].stimme));
     await nacheinander(() => aendern(spiel, (d) => {
       // Inzwischen geändert: verwerfen. Wartet die Line noch, kommt sie im nächsten Durchgang neu dran.
       if (zustand(d) !== vorher) return;

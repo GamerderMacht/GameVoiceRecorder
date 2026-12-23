@@ -158,7 +158,9 @@ dialog .reihe { justify-content: flex-end; }
       <audio id="player" controls controlslist="nodownload noplaybackrate" aria-label="Aufnahme anhören" hidden></audio>
       <div class="reihe">
         <label class="schalter"><span id="stimme-titel"></span>
-          <select id="stimme"><option value="original">Original</option><option value="ich">Meine Stimme, aufbereitet</option><option value="beispiel">Beispielstimme</option></select></label>
+          <select id="stimme"><option value="original">Original</option><option value="ich">Meine Stimme, aufbereitet</option><option value="beispiel">Beispielstimme</option>
+            <optgroup label="Männer"><option value="junger-mann">Junger Mann, USA</option><option value="mann-30">Mann um 30, USA</option><option value="mann-40-australien">Mann um 40, Australien</option><option value="mann-50-england">Mann um 50, England</option><option value="mann-50-usa">Mann um 50, USA</option><option value="aelterer-herr-1">Älterer Herr 1, USA</option><option value="aelterer-herr-2">Älterer Herr 2, USA</option></optgroup>
+            <optgroup label="Frauen"><option value="junge-frau-usa">Junge Frau, USA</option><option value="junge-frau-england">Junge Frau, England</option><option value="frau-40">Frau um 40, USA</option><option value="mutter-usa">Mutter um 50, USA</option><option value="mutter-irland">Mutter um 50, Irland</option><option value="aeltere-dame-england">Ältere Dame um 60, England</option><option value="alte-dame-70">Alte Dame um 70, USA</option></optgroup></select></label>
         <button id="stimmprobe">Als meine Stimme merken</button>
         <label class="schalter"><input id="saeubern" type="checkbox">Aufnahmen säubern</label>
       </div>
