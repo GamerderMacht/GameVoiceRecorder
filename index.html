@@ -275,7 +275,7 @@ function zeichnen() {
   $('projekt-zeigen').hidden = !d.projekt;
   $('projekt-zeigen').textContent = ordner;
   $('projekt-zeigen').title = `${d.projekt} im Explorer öffnen`;
-  const lage = d.projektFehler ?? (d.projekt ? `${d.imSpiel} ${d.imSpiel === 1 ? 'Line' : 'Lines'} im Spiel` : '');
+  const lage = d.projektFehler ?? (d.projekt ? `${d.imSpiel} ${d.imSpiel === 1 ? 'Line' : 'Lines'} im Ordner` : '');
   if ($('projekt-status').textContent !== lage) $('projekt-status').textContent = lage;
   $('projekt-status').className = d.projektFehler ? 'fehler' : 'leise';
   $('projekt-aendern').textContent = d.projekt ? 'Ordner ändern' : 'Mit Unity-Projekt verknüpfen';
