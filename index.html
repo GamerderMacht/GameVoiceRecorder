@@ -68,6 +68,7 @@ h1 { font-size: 40px; line-height: 1.2; font-weight: 600; letter-spacing: -0.01e
 .regler { display: flex; flex-wrap: wrap; gap: 0 40px; }
 .regler label { flex: 1 1 260px; min-height: 44px; display: grid; grid-template-columns: 84px minmax(0, 1fr) 44px; align-items: center; gap: 14px; }
 .regler output { text-align: right; }
+#player { width: 100%; height: 44px; }
 #stimme { width: auto; }
 .schalter { min-height: 44px; display: flex; align-items: center; gap: 10px; }
 .schalter input { width: 20px; height: 20px; }
@@ -138,6 +139,7 @@ dialog .reihe { justify-content: flex-end; }
           <button id="audacity">In Audacity öffnen</button>
         </div>
       </div>
+      <audio id="player" controls controlslist="nodownload noplaybackrate" aria-label="Aufnahme anhören" hidden></audio>
       <div class="reihe">
         <label class="schalter"><span id="stimme-titel"></span>
           <select id="stimme"><option value="original">Original</option><option value="ich">Meine Stimme, aufbereitet</option><option value="beispiel">Beispielstimme</option></select></label>
@@ -183,12 +185,14 @@ let person = null; // null heißt alle Personen
 let ton = null; // { schluessel, spitzen, dauer } des gewählten Takes
 let strom, recorder, bereitetVor = false;
 let ungesichert = null; // Aufnahme, die noch nicht auf der Festplatte liegt
-const player = new Audio();
+const player = $('player');
+let gehoert = null, inAudacity = false; // was im Player geladen ist, ob Dateien außerhalb geändert sein können
 
 const daten = () => stand.spiele[spiel];
 const line = () => daten()?.lines.find((l) => l.id === id);
 const sichtbar = () => daten().lines.filter((l) => !person || l.person === person);
 const zuSprechen = (l) => !l.fertig && !l.inArbeit;
+const hoerbar = () => { const l = line(); return JSON.stringify([spiel, id, l.take, l.takes[l.take - 1], l.fertig, daten().personen[l.person]]); };
 const nimmtAuf = () => recorder?.state === 'recording';
 
 // ---- Server ----
@@ -261,6 +265,7 @@ function zeichnen() {
     b.dataset.k = `t-${i}`;
     return b;
   }));
+  if (gehoert !== hoerbar()) { player.pause(); player.hidden = true; gehoert = null; }
   $('werkzeuge').hidden = !l.take;
   $('stimmprobe').hidden = !l.take;
   $('stimme-titel').textContent = `Stimme von ${p.name}`;
@@ -398,13 +403,16 @@ const anhoeren = versuchen(async () => {
   if (nimmtAuf()) return;
   if (!player.paused) { player.pause(); return melden(); }
   if (!line()?.take) return melden('Nimm zuerst einen Take auf.');
+  if (gehoert === hoerbar()) return player.play();
   melden('Die Aufnahme wird vorbereitet.');
-  const wofuer = id;
+  const wofuer = hoerbar();
   const blob = await (await anfrage(adresse('/hoeren'))).blob();
-  if (wofuer !== id || nimmtAuf()) return;
+  if (wofuer !== hoerbar() || nimmtAuf()) return;
   URL.revokeObjectURL(player.src);
   player.src = URL.createObjectURL(blob);
   player.onended = () => melden();
+  gehoert = wofuer;
+  player.hidden = false;
   await player.play();
   melden(line().fertig ? 'Du hörst die fertige Line.' : `Du hörst Take ${line().take}${$('stimme').value === 'original' ? '' : ', noch ohne Umwandlung'}.`);
 });
@@ -497,6 +505,7 @@ $('anhoeren').onclick = anhoeren;
 $('fertig').onclick = fertigMelden;
 $('audacity').onclick = versuchen(async () => {
   await aktion('audacity', { spiel, id });
+  inAudacity = true;
   await laden();
   melden(`Take ${line().take} ist eine Kopie und in Audacity offen. Exportier ihn dort als WAV über dieselbe Datei.`);
 });
@@ -513,6 +522,8 @@ for (const seite of ['start', 'ende']) {
     await laden();
   });
 }
+player.volume = localStorage.lautstaerke ?? 1;
+player.onvolumechange = () => { localStorage.lautstaerke = player.volume; };
 $('saeubern').onchange = () => personSetzen({ saeubern: $('saeubern').checked });
 $('stimme').onchange = () => personSetzen({ stimme: $('stimme').value });
 $('stimmprobe').onclick = versuchen(async () => {
@@ -533,7 +544,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('beforeunload', (e) => { if (nimmtAuf() || ungesichert) e.preventDefault(); });
 // In Audacity kann sich der Take geändert haben.
-addEventListener('focus', () => { if (stand && line() && !nimmtAuf()) { ton = null; tonLaden(); } });
+addEventListener('focus', () => { if (stand && line() && !nimmtAuf()) { ton = null; if (inAudacity) gehoert = null; tonLaden(); } });
 
 // Holt neue Aufträge von Claude, ohne eine Aufnahme oder Eingabe zu stören.
 setInterval(() => {
