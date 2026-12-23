@@ -8,7 +8,7 @@ const STIMMPROBE = path.join(ORDNER, 'meine-stimme.wav');
 const FREMDE = path.join(import.meta.dirname, 'stimmen');
 export const FREMDE_STIMMEN = fs.readdirSync(FREMDE).filter((f) => f.endsWith('.flac')).map((f) => path.parse(f).name);
 const STIMMEN = ['original', 'ich', 'beispiel', ...FREMDE_STIMMEN];
-const stimmprobe = (stimme) => stimme === 'ich' ? STIMMPROBE : FREMDE_STIMMEN.includes(stimme) ? path.join(FREMDE, `${stimme}.flac`) : undefined;
+export const stimmprobe = (stimme) => stimme === 'ich' ? STIMMPROBE : FREMDE_STIMMEN.includes(stimme) ? path.join(FREMDE, `${stimme}.flac`) : undefined;
 const istUmgewandelt = (person) => (person.stimme ?? 'original') !== 'original';
 const OFFEN = { fertig: false, inArbeit: undefined, fehler: undefined };
 

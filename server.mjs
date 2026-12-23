@@ -110,6 +110,11 @@ const server = http.createServer(async (req, res) => {
           await daten.vorschau(spiel, id, datei);
           return fs.readFileSync(datei);
         })));
+      case 'GET /probe': {
+        const datei = daten.stimmprobe(url.searchParams.get('stimme'));
+        if (!datei || !fs.existsSync(datei)) throw new daten.Eingabefehler('Von dieser Stimme gibt es keine Probe.');
+        return antwort(200, datei.endsWith('.flac') ? 'audio/flac' : 'audio/wav', fs.readFileSync(datei));
+      }
       case 'POST /take': {
         const ton = await koerper(req);
         await nacheinander(() => tempdatei((datei) => {

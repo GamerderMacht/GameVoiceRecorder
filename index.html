@@ -161,6 +161,8 @@ dialog .reihe { justify-content: flex-end; }
           <select id="stimme"><option value="original">Original</option><option value="ich">Meine Stimme, aufbereitet</option><option value="beispiel">Beispielstimme</option>
             <optgroup label="Männer"><option value="junger-mann">Junger Mann, USA</option><option value="mann-30">Mann um 30, USA</option><option value="mann-40-australien">Mann um 40, Australien</option><option value="mann-50-england">Mann um 50, England</option><option value="mann-50-usa">Mann um 50, USA</option><option value="aelterer-herr-1">Älterer Herr 1, USA</option><option value="aelterer-herr-2">Älterer Herr 2, USA</option></optgroup>
             <optgroup label="Frauen"><option value="junge-frau-usa">Junge Frau, USA</option><option value="junge-frau-england">Junge Frau, England</option><option value="frau-40">Frau um 40, USA</option><option value="mutter-usa">Mutter um 50, USA</option><option value="mutter-irland">Mutter um 50, Irland</option><option value="aeltere-dame-england">Ältere Dame um 60, England</option><option value="alte-dame-70">Alte Dame um 70, USA</option></optgroup></select></label>
+        <button id="probe">Probe anhören</button>
+        <button id="umwandeln" class="umriss"></button>
         <button id="stimmprobe">Als meine Stimme merken</button>
         <label class="schalter"><input id="saeubern" type="checkbox">Aufnahmen säubern</label>
       </div>
@@ -225,6 +227,9 @@ let ungesichert = null; // Aufnahme, die noch nicht auf der Festplatte liegt
 const player = $('player');
 let gehoert = null, inAudacity = false; // was im Player geladen ist, ob Dateien außerhalb geändert sein können
 
+const probe = new Audio();
+let stimmwahl = {}; // ausgewählte Stimme einer Person, die noch nicht übernommen ist
+
 const daten = () => stand.spiele[spiel];
 const line = () => daten()?.lines.find((l) => l.id === id);
 const sichtbar = () => daten().lines.filter((l) => !person || l.person === person);
@@ -234,6 +239,9 @@ const hoerbar = () => { const l = line(); return JSON.stringify([spiel, id, l.ta
 const gesehen = new Set(JSON.parse(localStorage.gesehen ?? '[]'));
 const istNeu = (l, s = spiel) => l.von !== 'dir' && !l.takes.length && !gesehen.has(`${s}/${l.id}`);
 const neueLines = () => Object.entries(stand.spiele).flatMap(([s, d]) => d.lines.filter((l) => istNeu(l, s)).map((l) => ({ spiel: s, id: l.id, name: d.name })));
+const stimmeVon = () => daten().personen[line().person].stimme ?? 'original';
+const gewaehlteStimme = () => stimmwahl.spiel === spiel && stimmwahl.person === line().person ? stimmwahl.stimme : stimmeVon();
+const fertigeDerPerson = () => daten().lines.filter((l) => l.person === line().person && (l.fertig || l.inArbeit)).length;
 const nimmtAuf = () => recorder?.state === 'recording';
 
 // ---- Server ----
@@ -327,7 +335,10 @@ function zeichnen() {
   $('werkzeuge').hidden = !l.take;
   $('stimmprobe').hidden = !l.take;
   $('stimme-titel').textContent = `Stimme von ${p.name}`;
-  $('stimme').value = p.stimme ?? 'original';
+  const stimme = $('stimme').value = gewaehlteStimme(), fertige = fertigeDerPerson();
+  $('probe').hidden = stimme === 'original' || stimme === 'beispiel';
+  $('umwandeln').hidden = stimme === stimmeVon();
+  $('umwandeln').textContent = stimme === 'original' ? 'Original verwenden' : !fertige ? 'Stimme verwenden' : fertige === 1 ? '1 fertige Line umwandeln' : `${fertige} fertige Lines umwandeln`;
   $('saeubern').checked = p.saeubern;
   if (fokus) document.querySelector(`[data-k="${CSS.escape(fokus)}"]`)?.focus();
   tonLaden();
@@ -337,6 +348,7 @@ function wechseln(tun) {
   if (nimmtAuf()) return melden('Stopp zuerst die Aufnahme.');
   if (ungesichert) return melden('Speicher zuerst deine Aufnahme.');
   player.pause();
+  probe.pause();
   tun();
   melden();
   zeichnen();
@@ -423,6 +435,7 @@ async function aufnehmen() {
   bereitetVor = true;
   try {
     player.pause();
+    probe.pause();
     await mikrofon();
     const ziel = { spiel, id }, teile = [];
     const verlustfrei = 'audio/webm;codecs=pcm';
@@ -476,18 +489,19 @@ const anhoeren = versuchen(async () => {
   gehoert = wofuer;
   player.hidden = false;
   await player.play();
-  melden(line().fertig ? 'Du hörst die fertige Line.' : `Du hörst Take ${line().take}${$('stimme').value === 'original' ? '' : ', noch ohne Umwandlung'}.`);
+  melden(line().fertig ? 'Du hörst die fertige Line.' : `Du hörst Take ${line().take}${stimmeVon() === 'original' ? '' : ', noch ohne Umwandlung'}.`);
 });
 
 const personSetzen = versuchen(async (aenderung) => {
   const l = line(), { saeubern, stimme = 'original' } = daten().personen[l.person], einstellung = { saeubern, stimme, ...aenderung };
-  // Bis der Server zustimmt, bleibt die alte Auswahl stehen.
-  $('stimme').value = stimme;
-  const fertige = daten().lines.filter((x) => x.person === l.person && x.fertig).length;
+  const fertige = fertigeDerPerson();
   if (fertige) melden(`${fertige} fertige ${fertige === 1 ? 'Line wird' : 'Lines werden'} neu berechnet.`);
   player.pause();
+  probe.pause();
   await aktion('person', { spiel, person: l.person, ...einstellung });
+  if (aenderung.stimme) stimmwahl = {};
   await laden();
+  zeichnen();
   if (einstellung.stimme !== 'original') melden(fertige ? 'Die fertigen Lines werden umgewandelt, etwa eine halbe Minute pro Line. Du kannst weiter aufnehmen.' : 'Umgewandelt wird, sobald du auf Fertig klickst.');
   else if (line().take) await anhoeren();
   else melden();
@@ -588,7 +602,28 @@ for (const seite of ['start', 'ende']) {
 player.volume = localStorage.lautstaerke ?? 1;
 player.onvolumechange = () => { localStorage.lautstaerke = player.volume; };
 $('saeubern').onchange = () => personSetzen({ saeubern: $('saeubern').checked });
-$('stimme').onchange = () => personSetzen({ stimme: $('stimme').value });
+$('stimme').onchange = () => {
+  probe.pause();
+  stimmwahl = { spiel, person: line().person, stimme: $('stimme').value };
+  zeichnen();
+  melden($('umwandeln').hidden ? '' : `Noch ist nichts geändert. Erst „${$('umwandeln').textContent}“ übernimmt die Stimme.`);
+};
+$('umwandeln').onclick = () => personSetzen({ stimme: gewaehlteStimme() });
+$('probe').onclick = versuchen(async () => {
+  if (nimmtAuf()) return;
+  if (!probe.paused) return probe.pause();
+  const stimme = gewaehlteStimme();
+  const blob = await (await anfrage(`/probe?${new URLSearchParams({ stimme })}`)).blob();
+  if (stimme !== gewaehlteStimme() || nimmtAuf()) return;
+  player.pause();
+  URL.revokeObjectURL(probe.src);
+  probe.src = URL.createObjectURL(blob);
+  probe.volume = player.volume;
+  await probe.play();
+});
+probe.onplay = () => { $('probe').textContent = 'Probe stoppen'; };
+probe.onpause = () => { $('probe').textContent = 'Probe anhören'; };
+player.onplay = () => probe.pause();
 $('stimmprobe').onclick = versuchen(async () => {
   await aktion('stimmprobe', { spiel, id });
   melden(`Take ${line().take} ist jetzt deine Stimmprobe, für alle Lines, die du ab jetzt fertig machst.`);
