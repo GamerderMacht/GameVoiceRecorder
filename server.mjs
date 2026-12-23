@@ -13,6 +13,7 @@ const MAX_BYTES = 200 * 1024 * 1024;
 const aktionen = {
   'line-neu': daten.lineAnlegen,
   'line-aendern': daten.lineAendern,
+  'line-loeschen': daten.lineLoeschen,
   take: daten.takeWaehlen,
   person: daten.personSetzen,
   stimmprobe: daten.stimmprobeSetzen,

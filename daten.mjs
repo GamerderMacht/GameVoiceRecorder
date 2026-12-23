@@ -88,7 +88,8 @@ export function lineAnlegen({ spiel: spielName, person: personName, von = 'dir',
   const inhalt = texte(rest);
   return aendern(spiel, (daten) => {
     if (!Object.hasOwn(daten.personen, person)) daten.personen[person] = { name: String(personName).trim(), saeubern: true };
-    const nr = Math.max(0, ...daten.lines.filter((l) => l.person === person).map((l) => Number(l.id.slice(person.length + 1)))) + 1;
+    // letzteNr: Nummern gelöschter Lines kommen nie wieder, das Spiel könnte sie noch benutzen.
+    const nr = Math.max(daten.personen[person].letzteNr ?? 0, ...daten.lines.filter((l) => l.person === person).map((l) => Number(l.id.slice(person.length + 1)))) + 1;
     const line = { id: `${person}_${String(nr).padStart(3, '0')}`, person, ...inhalt, von, takes: [], take: 0, fertig: false };
     daten.lines.push(line);
     return { spiel, id: line.id };
@@ -104,12 +105,36 @@ export function lineAendern({ spiel, id, ...rest }) {
   });
 }
 
+// Nichts geht verloren: Dateien und Text wandern in den Ordner „geloescht“ des Spiels.
+export function lineLoeschen({ spiel: spielName, id }) {
+  const spiel = kennung(spielName);
+  aendern(spiel, (daten) => {
+    const line = finden(daten, id), person = daten.personen[line.person];
+    const korb = path.join(ORDNER, spiel, 'geloescht');
+    fs.mkdirSync(korb, { recursive: true });
+    fs.writeFileSync(path.join(korb, `${id}.json`), JSON.stringify(line, null, 2));
+    for (const datei of [fertigDatei(spiel, line), ...line.takes.map((_, i) => takeDatei(spiel, line, i + 1))])
+      if (fs.existsSync(datei)) fs.renameSync(datei, path.join(korb, path.basename(datei)));
+    person.letzteNr = Math.max(person.letzteNr ?? 0, Number(id.slice(line.person.length + 1)));
+    daten.lines = daten.lines.filter((l) => l !== line);
+  });
+}
+
+// Für Agenten: hakt eine Line mit einem Sound aus der Sammlung des Nutzers ab. Eigene Aufnahmen haben immer Vorrang.
+export async function ausSammlung({ spiel, id, datei }) {
+  if (!datei || !fs.existsSync(datei)) throw new Eingabefehler(`Die Datei „${datei ?? ''}“ gibt es nicht.`);
+  if (holen(spiel, id).line.takes.length) throw new Eingabefehler(`„${id}“ hat schon eine Aufnahme. Darüber entscheidet der Nutzer im Studio.`);
+  await takeHinzufuegen(spiel, id, datei, { start: 0, ende: null, sammlung: path.basename(datei) });
+  await fertigstellen({ spiel, id });
+  return holen(spiel, id).line;
+}
+
 export function takeWaehlen({ spiel, id, take, start, ende }) {
   aendern(kennung(spiel), (daten) => {
     const line = finden(daten, id);
     if (!line.takes[take - 1]) throw new Eingabefehler('Diesen Take gibt es nicht.');
     if (!(start >= 0) || !(ende === null || ende > start)) throw new Eingabefehler('Das Ende muss nach dem Anfang liegen.');
-    line.takes[take - 1] = { start, ende };
+    Object.assign(line.takes[take - 1], { start, ende });
     Object.assign(line, OFFEN, { take });
   });
 }
@@ -118,17 +143,21 @@ const istLeer = (datei) => !fs.existsSync(datei) || fs.statSync(datei).size < 10
 
 export async function takeHinzufuegen(spielName, id, quelle, schnitt = { start: 0, ende: null }) {
   const { spiel, line } = holen(spielName, id);
-  const nr = line.takes.length + 1;
-  const ziel = takeDatei(spiel, line, nr);
-  fs.mkdirSync(path.dirname(ziel), { recursive: true });
-  await ffmpeg('-i', quelle, '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s24le', ziel);
-  if (istLeer(ziel)) throw new Eingabefehler('Die Aufnahme ist leer. Nimm sie nochmal auf.');
-  aendern(spiel, (daten) => {
-    const l = finden(daten, id);
-    l.takes.push(schnitt);
-    Object.assign(l, OFFEN, { take: nr });
-  });
-  return ziel;
+  // Die Nummer steht erst unter der Sperre fest, sonst könnten Studio und CLI denselben Take überschreiben.
+  const neu = takeDatei(spiel, line, `neu_${process.pid}`);
+  fs.mkdirSync(path.dirname(neu), { recursive: true });
+  try {
+    await ffmpeg('-i', quelle, '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s24le', neu);
+    if (istLeer(neu)) throw new Eingabefehler('Die Aufnahme ist leer. Nimm sie nochmal auf.');
+    return aendern(spiel, (daten) => {
+      const l = finden(daten, id);
+      const ziel = takeDatei(spiel, l, l.takes.length + 1);
+      fs.renameSync(neu, ziel);
+      l.takes.push(schnitt);
+      Object.assign(l, OFFEN, { take: l.takes.length });
+      return ziel;
+    });
+  } finally { fs.rmSync(neu, { force: true }); }
 }
 
 export async function takeKopieren({ spiel: spielName, id }) {
@@ -164,7 +193,7 @@ export async function naechsteUmwandeln(nacheinander, umwandelnMit = umwandeln) 
   const [spiel, daten] = Object.entries(alleSpiele()).find(([, d]) => d.lines.some((l) => l.inArbeit)) ?? [];
   if (!spiel) return false;
   const line = daten.lines.find((l) => l.inArbeit);
-  const zustand = (d) => { const l = finden(d, line.id); return JSON.stringify([l.inArbeit, l.take, l.takes[l.take - 1], d.personen[l.person]]); };
+  const zustand = (d) => { const l = d.lines.find((x) => x.id === line.id); return l && JSON.stringify([l.inArbeit, l.take, l.takes[l.take - 1], d.personen[l.person]]); };
   const vorher = zustand(daten), ziel = fertigDatei(spiel, line);
   const quelle = ziel.replace(/\.wav$/, '.quelle.wav'), neu = ziel.replace(/\.wav$/, '.stimme.wav');
   try {

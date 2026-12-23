@@ -122,7 +122,7 @@ dialog .reihe { justify-content: flex-end; }
   </div>
   <div id="arbeit" hidden>
     <section>
-      <div class="verteilt leise"><span id="person"></span><span class="reihe"><span id="kennung"></span><button id="bearbeiten" class="schlicht">Text ändern</button></span></div>
+      <div class="verteilt leise"><span id="person"></span><span class="reihe"><span id="kennung"></span><button id="bearbeiten" class="schlicht">Text ändern</button><button id="loeschen" class="schlicht">Löschen</button></span></div>
       <h1 id="text"></h1>
       <p id="anweisung"><span id="regie"></span> <span id="szene"></span></p>
     </section>
@@ -170,6 +170,15 @@ dialog .reihe { justify-content: flex-end; }
     <label>Was passiert gerade? <input name="szene" placeholder="Der Spieler feilscht schon zum dritten Mal."></label>
     <p id="dialog-fehler" role="alert"></p>
     <div class="reihe"><button type="button" id="abbrechen">Abbrechen</button><button class="umriss">Speichern</button></div>
+  </form>
+</dialog>
+
+<dialog id="loeschen-dialog" aria-labelledby="loeschen-titel">
+  <form method="dialog">
+    <h2 id="loeschen-titel">Diese Line löschen?</h2>
+    <p id="loeschen-text"></p>
+    <p class="leise">Die Aufnahmen kommen in den Ordner „geloescht“ des Spiels.</p>
+    <div class="reihe"><button value="">Abbrechen</button><button class="umriss" value="ja">Löschen</button></div>
   </form>
 </dialog>
 
@@ -222,6 +231,7 @@ async function laden() {
   if (text === roh) return;
   roh = text;
   stand = JSON.parse(text);
+  for (const [k, s] of Object.entries(stand.spiele)) if (!s.lines.length) delete stand.spiele[k];
   zeichnen();
 }
 const versuchen = (tun) => async (...args) => {
@@ -237,11 +247,11 @@ function zeichnen() {
   $('arbeit').hidden = $('fertig').hidden = !d;
   $('spiel').replaceChildren(...Object.entries(stand.spiele).map(([k, s]) => new Option(s.name, k, false, k === spiel)), new Option('Neues Spiel anlegen', ''));
   if (!d) return melden('');
-  if (person && !d.personen[person]) person = null;
+  if (person && !sichtbar().length) person = null;
   if (!sichtbar().some((l) => l.id === id)) id = (sichtbar().find(zuSprechen) ?? sichtbar()[0]).id;
 
   const anzahl = (lines) => `${lines.filter((l) => l.fertig).length}/${lines.length}`;
-  $('personen').replaceChildren(...[[null, 'Alle Personen'], ...Object.entries(d.personen).map(([k, p]) => [k, p.name])].map(([k, name]) => {
+  $('personen').replaceChildren(...[[null, 'Alle Personen'], ...Object.entries(d.personen).filter(([k]) => d.lines.some((l) => l.person === k)).map(([k, p]) => [k, p.name])].map(([k, name]) => {
     const b = neu('button', { onclick: () => wechseln(() => { person = k; id = null; }) },
       neu('span', { textContent: name }), neu('span', { className: 'leise zahl', textContent: anzahl(d.lines.filter((l) => !k || l.person === k)) }));
     b.ariaPressed = k === person;
@@ -258,7 +268,7 @@ function zeichnen() {
     const haken = neu('span', { className: l.fertig ? 'haken fertig' : istNeu(l) ? 'haken neu' : 'haken', textContent: istNeu(l) ? '!' : '', role: 'img', ariaLabel: l.fertig ? 'Fertig' : istNeu(l) ? 'Neu' : l.inArbeit ? 'Wird umgewandelt' : 'Offen' });
     const b = neu('button', { onclick: () => wechseln(() => { id = l.id; }) }, haken,
       neu('span', { className: 'text', textContent: l.text }),
-      neu('span', { className: 'meta', textContent: l.inArbeit ? 'Stimme wird umgewandelt' : l.fehler ? 'Umwandeln fehlgeschlagen, klick nochmal auf Fertig' : `${d.personen[l.person].name}, von ${l.von}` }));
+      neu('span', { className: 'meta', textContent: l.inArbeit ? 'Stimme wird umgewandelt' : l.fehler ? 'Umwandeln fehlgeschlagen, klick nochmal auf Fertig' : `${d.personen[l.person].name}, ${l.takes[l.take - 1]?.sammlung ? `aus der Sammlung: ${l.takes[l.take - 1].sammlung}` : `von ${l.von}`}` }));
     b.ariaPressed = l.id === id;
     b.dataset.k = `l-${l.id}`;
     return b;
@@ -550,11 +560,26 @@ $('stimmprobe').onclick = versuchen(async () => {
 
 // Nach Maus und Dialog soll die Leertaste aufnehmen und nicht das letzte Bedienelement auslösen.
 const loslassen = () => document.activeElement.blur();
-addEventListener('click', (e) => { if (e.detail && !$('dialog').open && !e.target.closest('select')) loslassen(); });
+addEventListener('click', (e) => { if (e.detail && !document.querySelector('dialog[open]') && !e.target.closest('select')) loslassen(); });
 $('dialog').onclose = loslassen;
-for (const auswahl of ['spiel', 'mikro', 'stimme']) $(auswahl).addEventListener('change', () => { if (!$('dialog').open) loslassen(); });
+$('loeschen').onclick = () => {
+  if (nimmtAuf() || ungesichert) return melden('Stopp und speicher zuerst die Aufnahme.');
+  $('loeschen-text').textContent = `${id}: ${line().text}`;
+  $('loeschen-dialog').returnValue = '';
+  $('loeschen-dialog').showModal();
+};
+$('loeschen-dialog').onclose = versuchen(async () => {
+  loslassen();
+  if ($('loeschen-dialog').returnValue !== 'ja') return;
+  const weg = id;
+  player.pause();
+  await aktion('line-loeschen', { spiel, id: weg });
+  await laden();
+  melden(`${weg} ist gelöscht.`);
+});
+for (const auswahl of ['spiel', 'mikro', 'stimme']) $(auswahl).addEventListener('change', () => { if (!document.querySelector('dialog[open]')) loslassen(); });
 addEventListener('keydown', (e) => {
-  if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || $('dialog').open || $('arbeit').hidden) return;
+  if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || document.querySelector('dialog[open]') || $('arbeit').hidden) return;
   if (e.target.closest('button, select, textarea, input')) return;
   const tun = { ' ': aufnehmen, p: anhoeren, P: anhoeren, Enter: fertigMelden }[e.key];
   if (tun) { e.preventDefault(); tun(); }
@@ -565,7 +590,7 @@ addEventListener('focus', () => { if (stand && line() && !nimmtAuf()) { ton = nu
 
 // Holt neue Aufträge von Claude, ohne eine Aufnahme oder Eingabe zu stören.
 setInterval(() => {
-  if (!nimmtAuf() && !ungesichert && !$('dialog').open && !document.activeElement?.matches('input[type=range]')) versuchen(laden)();
+  if (!nimmtAuf() && !ungesichert && !document.querySelector('dialog[open]') && !document.activeElement?.matches('input[type=range]')) versuchen(laden)();
 }, 2000);
 // Daran merkt das Programm, dass noch ein Fenster offen ist.
 new EventSource('/offen');

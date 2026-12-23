@@ -109,6 +109,29 @@ test('Umwandeln läuft im Hintergrund und verwirft Veraltetes', async () => {
   assert.deepEqual(fs.readdirSync(path.dirname(datei)).sort(), [`${id}.wav`, 'takes']);
 });
 
+test('gelöschte Lines bleiben im Papierkorb, ihre Nummer kommt nicht wieder', async () => {
+  const { spiel, id } = daten.lineAnlegen({ spiel: 'Weg', person: 'Wache', text: 'Halt' });
+  await daten.takeHinzufuegen(spiel, id, quelle);
+  await daten.fertigstellen({ spiel, id });
+  daten.lineLoeschen({ spiel, id });
+  assert.equal(daten.alleSpiele()[spiel].lines.length, 0);
+  assert.deepEqual(fs.readdirSync(path.join(process.env.VOICE_DATEN, spiel, 'geloescht')).sort(), ['wache_001.json', 'wache_001.wav', 'wache_001_1.wav']);
+  assert.equal(daten.lineAnlegen({ spiel, person: 'Wache', text: 'Wer da?' }).id, 'wache_002');
+  assert.throws(() => daten.lineLoeschen({ spiel, id }), daten.Eingabefehler);
+});
+
+test('Agenten haken mit einem Sound ab, aber nie über eine Aufnahme', async () => {
+  const { spiel, id } = daten.lineAnlegen({ spiel: 'Sammlung', person: 'Radio', text: 'Hallo' });
+  const fertig = (datei) => cli('fertig', '--spiel', 'Sammlung', '--id', id, '--datei', datei);
+  await assert.rejects(fertig(path.join(tmp, 'fehlt.wav')));
+  await fertig(quelle);
+  assert.equal(line(spiel, id).fertig, true);
+  assert.equal(line(spiel, id).takes[0].sammlung, 'quelle.wav');
+  assert.ok(fs.existsSync(daten.fertigDatei(spiel, line(spiel, id))));
+  await assert.rejects(fertig(quelle), /schon eine Aufnahme/);
+  assert.equal(line(spiel, id).takes.length, 1);
+});
+
 test('ungültige Eingaben ändern nichts', async () => {
   const { spiel, id } = daten.lineAnlegen({ spiel: 'Prüfung', person: 'Wache', text: 'Halt' });
   await assert.rejects(daten.personSetzen({ spiel, person: 'constructor', saeubern: true, stimme: 'original' }), daten.Eingabefehler);
