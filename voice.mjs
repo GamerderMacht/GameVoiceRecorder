@@ -4,13 +4,13 @@ import { alleSpiele, exportieren, fertigDatei, kennung, lineAnlegen, Eingabefehl
 
 const HILFE = `Sprachaufnahmen für Spiele beauftragen und abholen
 
-  voice add --spiel NAME --person NAME --text TEXT [--regie TEXT] [--szene TEXT]
+  voice add --spiel NAME --person NAME --text TEXT [--regie TEXT] [--szene TEXT] [--von NAME]
   voice list [--spiel NAME] [--status offen|fertig]
   voice export --spiel NAME --ziel ORDNER`;
 
 const befehle = {
   add(o) {
-    const { spiel, id } = lineAnlegen({ ...o, von: 'Claude' });
+    const { spiel, id } = lineAnlegen({ von: 'Claude', ...o });
     console.log(`${id} angelegt in ${spiel}`);
   },
   list({ spiel, status }) {
@@ -34,7 +34,7 @@ const befehle = {
 try {
   const text = { type: 'string' };
   const { positionals: [befehl], values } = parseArgs({ allowPositionals: true, options: {
-    spiel: text, person: text, text, regie: text, szene: text, status: text, ziel: text } });
+    spiel: text, person: text, text, regie: text, szene: text, von: text, status: text, ziel: text } });
   if (Object.hasOwn(befehle, befehl ?? '')) befehle[befehl](values);
   else { console.log(HILFE); process.exitCode = befehl ? 1 : 0; }
 } catch (e) {

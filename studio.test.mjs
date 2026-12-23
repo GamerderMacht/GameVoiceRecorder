@@ -119,7 +119,8 @@ test('ungültige Eingaben ändern nichts', async () => {
 });
 
 test('gleichzeitige Aufträge gehen nicht verloren', async () => {
-  await Promise.all(Array.from({ length: 12 }, (_, i) => cli('add', '--spiel', 'Viele', '--person', 'Wache', '--text', `Satz ${i}`)));
+  await Promise.all(Array.from({ length: 12 }, (_, i) => cli('add', '--spiel', 'Viele', '--person', 'Wache', '--text', `Satz ${i}`, '--von', 'Astra')));
   const ids = daten.alleSpiele().viele.lines.map((l) => l.id);
   assert.equal(new Set(ids).size, 12);
+  assert.equal(daten.alleSpiele().viele.lines[0].von, 'Astra');
 });
