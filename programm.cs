@@ -1,4 +1,4 @@
-// Bauen: C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /codepage:65001 /target:winexe /platform:x64 /win32icon:symbol.ico /r:Microsoft.Web.WebView2.Core.dll /r:Microsoft.Web.WebView2.WinForms.dll /out:GameVoiceRecorder.exe programm.cs
+// Bauen: C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /codepage:65001 /target:winexe /platform:x64 /win32icon:symbol.ico /r:Microsoft.Web.WebView2.Core.dll /r:Microsoft.Web.WebView2.WinForms.dll /out:GameVoiceRecorder.exe programm.cs anwendungston.cs
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -20,7 +20,8 @@ class Programm : Form
     readonly WebView2 seite = new WebView2 { Dock = DockStyle.Fill };
     Process server;
     StringBuilder fehler;
-    bool fragt, darfZu;
+    bool fragt;
+    volatile bool darfZu, nimmtAuf, stopp;
 
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr kontext);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr fenster);
@@ -91,7 +92,11 @@ class Programm : Form
         kern.WebMessageReceived += (s, a) =>
         {
             var text = a.TryGetWebMessageAsString();
-            if (a.Source.StartsWith(Adresse) && text.StartsWith("ordner:")) BeginInvoke((Action)(() => OrdnerWaehlen(text.Substring(7))));
+            if (!a.Source.StartsWith(Adresse)) return;
+            if (text.StartsWith("ordner:")) BeginInvoke((Action)(() => OrdnerWaehlen(text.Substring(7))));
+            if (text == "apps") Senden("apps:" + string.Join("\n", Anwendungen()));
+            if (text.StartsWith("aufnehmen:")) AnwendungAufnehmen(text.Substring(10));
+            if (text == "stopp") stopp = true;
         };
         ServerStarten();
     }
@@ -99,7 +104,39 @@ class Programm : Form
     void OrdnerWaehlen(string bisher)
     {
         using (var wahl = new FolderBrowserDialog { Description = "Wohin sollen die fertigen Aufnahmen? Am besten in den Assets-Ordner deines Unity-Projekts.", SelectedPath = bisher })
-            if (wahl.ShowDialog(this) == DialogResult.OK) seite.CoreWebView2.PostWebMessageAsString(wahl.SelectedPath);
+            if (wahl.ShowDialog(this) == DialogResult.OK) Senden("ordner:" + wahl.SelectedPath);
+    }
+
+    void Senden(string text) { seite.CoreWebView2.PostWebMessageAsString(text); }
+
+    static string[] Anwendungen()
+    {
+        var ich = Process.GetCurrentProcess().ProcessName;
+        return Process.GetProcesses().Where(p => p.MainWindowTitle != "" && p.ProcessName != ich)
+            .Select(p => p.ProcessName).Distinct().OrderBy(n => n).ToArray();
+    }
+
+    void AnwendungAufnehmen(string name)
+    {
+        if (nimmtAuf) return;
+        nimmtAuf = true;
+        stopp = false;
+        // Nach dem Schließen gibt es das Fenster nicht mehr, dann darf nichts mehr gesendet werden.
+        Action<string> senden = text => { if (!darfZu) BeginInvoke((Action)(() => { if (!darfZu) Senden(text); })); };
+        new Thread(() =>
+        {
+            var grund = "";
+            try
+            {
+                // Discord und Browser bestehen aus vielen Prozessen. Der mit Fenster, sonst der älteste, ist der oberste.
+                var app = Process.GetProcessesByName(name).OrderBy(p => p.MainWindowHandle == IntPtr.Zero).ThenBy(p => p.StartTime).FirstOrDefault();
+                if (app == null) grund = name + " läuft nicht. Öffne es und versuch es nochmal.";
+                else Anwendungston.Aufnehmen(app.Id, () => stopp || darfZu, () => senden("laeuft"), ton => senden("ton:" + Convert.ToBase64String(ton)));
+            }
+            catch (Exception f) { grund = "Der Ton von " + name + " lässt sich nicht aufnehmen. " + f.Message; }
+            nimmtAuf = false;
+            senden("ende:" + grund);
+        }) { IsBackground = true }.Start();
     }
 
     void ServerStarten()

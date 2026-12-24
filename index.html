@@ -112,7 +112,7 @@ dialog .reihe { justify-content: flex-end; }
     <div id="personen"></div>
     <button id="person-neu" class="schlicht">Person hinzufügen</button>
   </div>
-  <label id="mikro-feld">Mikrofon <select id="mikro"><option value="">Standardmikrofon</option></select></label>
+  <label id="mikro-feld">Mikrofon <select id="mikro"><optgroup id="geraete" label="Mikrofone"><option value="">Standardmikrofon</option></optgroup><optgroup id="apps" label="Anwendungen" hidden></optgroup></select></label>
 </nav>
 
 <section id="liste" aria-label="Zu sprechen">
@@ -400,27 +400,86 @@ function welleZeichnen() {
 }
 
 // ---- Aufnehmen ----
-async function mikrofon() {
-  if (strom?.active) return strom;
-  const deviceId = $('mikro').value;
+async function stromHolen(deviceId) {
+  if (strom?.active) return;
   // Die Sprachfilter des Browsers verfälschen die Stimme, gesäubert wird erst danach mit FFmpeg.
   strom = await navigator.mediaDevices.getUserMedia({ audio: {
     ...(deviceId && { deviceId: { exact: deviceId } }),
     channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
   const geraete = (await navigator.mediaDevices.enumerateDevices()).filter((g) => g.kind === 'audioinput' && g.deviceId);
   const aktiv = strom.getAudioTracks()[0].getSettings().deviceId;
-  if (geraete.length) $('mikro').replaceChildren(...geraete.map((g) => new Option(g.label || 'Mikrofon', g.deviceId, false, g.deviceId === aktiv)));
-  return strom;
+  if (geraete.length) $('geraete').replaceChildren(...geraete.map((g) => new Option(g.label || 'Mikrofon', g.deviceId, false, g.deviceId === aktiv)));
 }
 
-function pegelZeigen() {
+async function mikrofon(deviceId) {
+  await stromHolen(deviceId);
+  const verlustfrei = 'audio/webm;codecs=pcm';
+  const aufnahme = new MediaRecorder(strom, MediaRecorder.isTypeSupported(verlustfrei) ? { mimeType: verlustfrei } : { audioBitsPerSecond: 256000 });
   const ctx = new AudioContext(), analyse = ctx.createAnalyser();
   ctx.createMediaStreamSource(strom).connect(analyse);
-  const werte = new Float32Array(analyse.fftSize), spitzen = [], beginn = performance.now();
+  const werte = new Float32Array(analyse.fftSize);
+  aufnahme.pegel = () => { analyse.getFloatTimeDomainData(werte); return spitze(werte); };
+  aufnahme.addEventListener('stop', () => ctx.close());
+  return aufnahme;
+}
+
+// Den Ton einer Anwendung liefert nur das Programm (programm.cs), als 48 kHz mono in 32-Bit-Kommazahlen.
+const programm = window.chrome?.webview;
+function anwendung(name) {
+  const stuecke = [];
+  let pegel = 0;
+  const aufnahme = { state: 'inactive', pegel: () => pegel, stop: () => programm.postMessage('stopp') };
+  return new Promise((bereit, fehlt) => {
+    const hoeren = ({ data }) => {
+      if (data === 'laeuft') bereit(aufnahme);
+      else if (data.startsWith('ton:')) {
+        const bytes = Uint8Array.from(atob(data.slice(4)), (z) => z.charCodeAt(0));
+        stuecke.push(bytes);
+        pegel = spitze(new Float32Array(bytes.buffer));
+      } else if (data.startsWith('ende:')) {
+        programm.removeEventListener('message', hoeren);
+        if (aufnahme.state === 'inactive') return fehlt(new Error(data.slice(5)));
+        aufnahme.state = 'inactive';
+        aufnahme.ondataavailable({ data: wav(stuecke) });
+        aufnahme.onstop();
+      }
+    };
+    programm.addEventListener('message', hoeren);
+    aufnahme.start = () => { aufnahme.state = 'recording'; };
+    programm.postMessage(`aufnehmen:${name}`);
+  });
+}
+
+function wav(stuecke) {
+  const laenge = stuecke.reduce((n, s) => n + s.length, 0), kopf = new DataView(new ArrayBuffer(44));
+  [...'RIFF    WAVEfmt                     data'].forEach((z, i) => kopf.setUint8(i, z.charCodeAt(0)));
+  kopf.setUint32(4, 36 + laenge, true);
+  kopf.setUint32(16, 16, true);
+  kopf.setUint16(20, 3, true); // Kommazahlen
+  kopf.setUint16(22, 1, true);
+  kopf.setUint32(24, 48000, true);
+  kopf.setUint32(28, 48000 * 4, true);
+  kopf.setUint16(32, 4, true);
+  kopf.setUint16(34, 32, true);
+  kopf.setUint32(40, laenge, true);
+  return new Blob([kopf, ...stuecke]);
+}
+
+function appsZeigen(namen) {
+  const gewaehlt = $('mikro').value, wahl = gewaehlt.startsWith('app:') ? gewaehlt.slice(4) : null;
+  // Eine gewählte Anwendung bleibt stehen, auch wenn sie gerade zu ist. Sonst nähme man unbemerkt das Mikrofon auf.
+  const alle = wahl && !namen.includes(wahl) ? [...namen, wahl] : namen;
+  $('apps').replaceChildren(...alle.map((n) => new Option(n, `app:${n}`, false, n === wahl)));
+  $('apps').hidden = !alle.length;
+}
+
+const spitze = (werte) => werte.reduce((m, w) => Math.max(m, Math.abs(w)), 0);
+
+function pegelZeigen() {
+  const spitzen = [], beginn = performance.now();
   (function messen() {
-    if (!nimmtAuf()) { $('welle').className = ''; return ctx.close(); }
-    analyse.getFloatTimeDomainData(werte);
-    spitzen.push(werte.reduce((m, w) => Math.max(m, Math.abs(w)), 0));
+    if (!nimmtAuf()) { $('welle').className = ''; return; }
+    spitzen.push(recorder.pegel());
     if (spitzen.length > BALKEN) spitzen.shift();
     balken(spitzen, (i) => i < spitzen.length);
     $('zeit').textContent = sekunden((performance.now() - beginn) / 1000);
@@ -433,13 +492,12 @@ async function aufnehmen() {
   if (nimmtAuf()) return recorder.stop();
   if (bereitetVor || !line()) return;
   bereitetVor = true;
+  const quelle = $('mikro').value, app = quelle.startsWith('app:');
   try {
     player.pause();
     probe.pause();
-    await mikrofon();
     const ziel = { spiel, id }, teile = [];
-    const verlustfrei = 'audio/webm;codecs=pcm';
-    recorder = new MediaRecorder(strom, MediaRecorder.isTypeSupported(verlustfrei) ? { mimeType: verlustfrei } : { audioBitsPerSecond: 256000 });
+    recorder = await (app ? anwendung(quelle.slice(4)) : mikrofon(quelle));
     recorder.ondataavailable = (e) => teile.push(e.data);
     recorder.onstop = () => { ungesichert = { ...ziel, blob: new Blob(teile) }; sichern(); };
     recorder.start();
@@ -448,7 +506,7 @@ async function aufnehmen() {
     melden('Aufnahme läuft.');
     pegelZeigen();
   } catch (e) {
-    melden(e.name === 'NotAllowedError'
+    melden(app ? e.message : e.name === 'NotAllowedError'
       ? 'Das Mikrofon ist gesperrt. Erlaube es in den Windows-Einstellungen unter Datenschutz, Mikrofon, auch für Desktop-Apps.'
       : 'Kein Mikrofon gefunden. Schließ eins an und versuch es nochmal.');
   } finally { bereitetVor = false; }
@@ -643,9 +701,14 @@ $('projekt-aendern').onclick = () => {
   $('projekt-dialog').showModal();
 };
 // Den Ordnerdialog von Windows öffnet das Programmfenster, eine Webseite bekommt keine Pfade.
-$('projekt-suchen').hidden = !window.chrome?.webview;
-$('projekt-suchen').onclick = () => window.chrome.webview.postMessage(`ordner:${ordnerfeld.value}`);
-window.chrome?.webview?.addEventListener('message', (e) => { ordnerfeld.value = e.data; });
+$('projekt-suchen').hidden = !programm;
+$('projekt-suchen').onclick = () => programm.postMessage(`ordner:${ordnerfeld.value}`);
+programm?.addEventListener('message', ({ data }) => {
+  if (data.startsWith('ordner:')) ordnerfeld.value = data.slice(7);
+  if (data.startsWith('apps:')) appsZeigen(data.slice(5).split('\n').filter(Boolean));
+});
+programm?.postMessage('apps');
+addEventListener('focus', () => programm?.postMessage('apps'));
 $('projekt-abbrechen').onclick = () => $('projekt-dialog').close();
 $('projekt-dialog').onclose = loslassen;
 $('projekt-dialog').onsubmit = async (e) => {

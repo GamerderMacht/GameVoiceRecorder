@@ -3,6 +3,7 @@
 Sprachaufnahmen für Spiele aufnehmen, säubern und exportieren, sortiert nach Spiel, Person und Line. Dieses Repository ist ein Fork von [resemble-ai/chatterbox](https://github.com/resemble-ai/chatterbox), die ursprüngliche Anleitung steht darunter.
 
 - **Studio starten:** `GameVoiceRecorder.exe` (Windows, braucht Node.js, FFmpeg und die in Windows 11 enthaltene WebView2 Runtime)
+- **Freunde aufnehmen:** links unter „Mikrofon“ statt eines Mikrofons die Anwendung wählen, zum Beispiel Discord (nur in `GameVoiceRecorder.exe`, ab Windows 10 Version 2004). Aufgenommen wird alles, was die Anwendung abspielt, also auch andere im Gespräch und Benachrichtigungen
 - **Kommandozeile:** `node voice.mjs`
 - **Tests:** `node --test`
 - **Stimmen umwandeln (Chatterbox) einrichten:** `py -3.12 -m venv .venv`, dann `.venv\Scripts\pip install -e .`, dann [conds.pt](https://huggingface.co/ResembleAI/chatterbox/resolve/main/conds.pt) und [s3gen.safetensors](https://huggingface.co/ResembleAI/chatterbox/resolve/main/s3gen.safetensors) in den Ordner `checkpoints` legen
